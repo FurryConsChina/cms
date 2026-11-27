@@ -153,15 +153,10 @@ export default function EventOfferPanel({ eventId }: { eventId: string }) {
     submitting.current = true;
     setSaving(true);
     try {
-      const saved = await OfferAPI.save(editing?.id, parsed.data);
+      await OfferAPI.save(editing?.id, parsed.data);
       await mutate();
-      if (editing) {
-        message.success("已保存");
-        setOpened(false);
-      } else {
-        fill(saved);
-        message.success("已创建，可以继续补充内容");
-      }
+      message.success(editing ? "已保存" : "已创建");
+      setOpened(false);
     } catch (error) {
       message.error(apiErrorMessage(error));
     } finally {
