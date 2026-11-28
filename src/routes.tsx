@@ -114,6 +114,7 @@ const router = createBrowserRouter([
         lazy: page(() => import("@/components/guards/AdminGuard")),
         children: [
           { index: true, element: <Navigate to="/admin/application" replace /> },
+          { path: "user", lazy: page(() => import("@/pages/admin/user/list")) },
           { path: "application", lazy: page(() => import("@/pages/admin/application/list")) },
           { path: "infrastructure", lazy: page(() => import("@/pages/admin/infrastructure")) },
           { path: "site-settings", lazy: page(() => import("@/pages/admin/site-settings")) },

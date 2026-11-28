@@ -11,6 +11,7 @@ import {
   IconTags,
   IconUserCheck,
   IconUserCircle,
+  IconUsers,
   IconWorld,
   type Icon,
 } from "@tabler/icons-react";
@@ -52,6 +53,7 @@ export const navigation: NavGroup[] = [
   {
     label: "管理员",
     items: [
+      { path: "/admin/user", label: "用户管理", icon: IconUsers, roles: [UserRole.Admin] },
       { path: "/admin/application", label: "应用管理", icon: IconCode, roles: [UserRole.Admin] },
       {
         path: "/admin/site-settings",

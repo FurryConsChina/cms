@@ -20,7 +20,7 @@ export class AuthAPI {
     email: string;
     captchaToken: string;
   }) {
-    const res = await Axios.post<{ token: string; user: User }>("/cms/auth/register", data);
+    const res = await Axios.post<{ token: string | null; user: User }>("/cms/auth/register", data);
     return res.data;
   }
 

@@ -77,6 +77,13 @@ const auditVerbLabels: Record<string, string> = {
   sitemap_generated: "生成站点地图",
   password_changed: "修改密码",
   password_reset: "重置密码",
+  batch_disabled: "批量禁用",
+  batch_enabled: "批量启用",
+  batch_deleted: "批量删除",
+  role_updated: "修改角色",
+  sessions_revoked: "吊销登录会话",
+  tokens_revoked: "吊销访问令牌",
+  token_rotated: "轮换访问令牌",
 };
 
 export const auditActionLabel = (action: string) => {

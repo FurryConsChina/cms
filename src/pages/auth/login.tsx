@@ -1,7 +1,7 @@
 import useAuthStore from "@/stores/auth";
 import { useMutation } from "@tanstack/react-query";
 import { AuthAPI } from "@/api/auth";
-import { Button, Card, Flex, App, Typography, Form, Input, Segmented } from "antd";
+import { Alert, Button, Card, Flex, App, Typography, Form, Input, Segmented } from "antd";
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { IconFileDescription } from "@tabler/icons-react";
@@ -18,6 +18,7 @@ export default function Auth() {
   const capWidgetRef = useRef<CapWidgetRef>(null);
 
   const [currentSegment, setCurrentSegment] = useState<"login" | "register" | "reset">("login");
+  const [registeredPendingApproval, setRegisteredPendingApproval] = useState(false);
 
   const loginMutation = useMutation({
     mutationFn: AuthAPI.login,
@@ -45,10 +46,19 @@ export default function Auth() {
   const registerMutation = useMutation({
     mutationFn: AuthAPI.register,
     onSuccess: (data) => {
-      login(data.user);
-      refreshToken(data.token);
-      void navigate("/dashboard");
-      message.success("注册成功");
+      if (data.token) {
+        login(data.user);
+        refreshToken(data.token);
+        void navigate("/dashboard");
+        message.success("注册成功");
+        return;
+      }
+      capWidgetRef.current?.reset();
+      form.resetFields();
+      form.setFieldValue("email", data.user.email);
+      setRegisteredPendingApproval(true);
+      setCurrentSegment("login");
+      message.success("注册成功，账号需管理员启用后才可登录");
     },
     onError: (error) => {
       capWidgetRef.current?.reset();
@@ -111,13 +121,24 @@ export default function Auth() {
                 style={{ marginBottom: 8 }}
                 onChange={(value) => {
                   setCurrentSegment(value as "login" | "register" | "reset");
+                  setRegisteredPendingApproval(false);
                   form.resetFields();
+                  capWidgetRef.current?.reset();
                 }}
                 options={[
                   { label: "登录", value: "login" },
                   { label: "注册", value: "register" },
                 ]}
               />
+
+              {registeredPendingApproval && currentSegment === "login" && (
+                <Alert
+                  type="info"
+                  showIcon
+                  title="由于最近攻击频发，我们将自助注册改为了人工审核，请您加入 QQ群 1017445302 联系群主开通账户。"
+                  style={{ marginBottom: 12 }}
+                />
+              )}
 
               <Form form={form} onFinish={handleFinish} layout="vertical">
                 {currentSegment === "register" && (

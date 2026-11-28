@@ -15,6 +15,11 @@ const actionOptions = [
   "application.created",
   "application.updated",
   "application.deleted",
+  "application.batch_enabled",
+  "application.batch_disabled",
+  "application.batch_deleted",
+  "application.tokens_revoked",
+  "application.token_rotated",
   "auth.password_changed",
   "auth.password_reset",
   "event.created",
@@ -60,6 +65,10 @@ const actionOptions = [
   "region.updated",
   "region.deleted",
   "site_setting.updated",
+  "user.batch_enabled",
+  "user.batch_disabled",
+  "user.role_updated",
+  "user.sessions_revoked",
 ].map((value) => ({ value, label: auditActionLabel(value) }));
 
 const targetTypeOptions = Object.entries(targetTypeLabels).map(([value, label]) => ({
