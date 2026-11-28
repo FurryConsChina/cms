@@ -2,6 +2,7 @@ import { EditApplicationApiBody } from "@/api/cms/application";
 import { InferZodType } from "@/types/common";
 import { Application } from "@/types/application";
 import { useZodValidateData } from "@/utils/form";
+import { apiErrorMessage } from "@/utils/apiError";
 import { pickBy } from "es-toolkit";
 import { App, Button, Flex, Form, Input, Modal } from "antd";
 
@@ -51,7 +52,7 @@ function EditorContent({ editingApplication, onClose, onSave }: EditorProps) {
       message.success(editingApplication?.id ? "更新应用成功" : "创建应用成功");
       return onClose();
     } catch (error) {
-      message.error(`有错误发生: ${JSON.stringify(error)}`);
+      message.error(apiErrorMessage(error));
     }
   };
 

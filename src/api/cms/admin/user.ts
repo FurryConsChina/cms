@@ -8,6 +8,11 @@ export type AdminUserListQuery = PageQuery & {
   status?: UserStatusFilter;
 };
 
+export type BatchApproveUsersResult = {
+  success: boolean;
+  approvedCount: number;
+};
+
 export type BatchUpdateUserStatusResult = {
   success: boolean;
   updatedCount: number;
@@ -23,6 +28,11 @@ export type BatchRevokeUserTokensResult = {
 export class AdminUserApi {
   static async list(params: AdminUserListQuery) {
     const res = await Axios.get<List<AdminUser>>("/cms/admin/user", { params });
+    return res.data;
+  }
+
+  static async batchApprove(body: { userIds: string[] }) {
+    const res = await Axios.post<BatchApproveUsersResult>("/cms/admin/user/batch-approve", body);
     return res.data;
   }
 

@@ -38,6 +38,7 @@ export default function EntityAccess({ kind }: { kind: EntityKind }) {
   const { message, modal } = App.useApp();
   const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
+  const memberLabel = kind === "profile" ? "协作者" : "成员";
   const id = entityId!;
   const [memberPage, setMemberPage] = useState(1);
   const [auditPage, setAuditPage] = useState(1);
@@ -73,11 +74,13 @@ export default function EntityAccess({ kind }: { kind: EntityKind }) {
     {
       shouldRetryOnError: false,
       onError: (error: unknown) => {
-        message.error(`加载成员失败：${apiErrorMessage(error)}`);
+        message.error(`加载${memberLabel}失败：${apiErrorMessage(error)}`);
       },
     },
   );
   const canManage = !!members && !membersError;
+  const currentMember = members?.records.find((member) => member.userId === user?.id);
+  const showLeaveButton = !canManage || !!currentMember;
   const {
     data: invitations,
     error: invitesError,
@@ -143,7 +146,7 @@ export default function EntityAccess({ kind }: { kind: EntityKind }) {
               onClick={() => void navigate(`/dashboard/${kind}`)}
             />
             <Typography.Title level={3} className="m-0">
-              {entity?.name ?? "成员管理"}
+              {entity?.name ?? `${memberLabel}管理`}
             </Typography.Title>
           </Space>
           <Space wrap>
@@ -153,36 +156,36 @@ export default function EntityAccess({ kind }: { kind: EntityKind }) {
                 icon={<IconCirclePlus size={16} stroke={1.5} />}
                 onClick={() => setInviteOpen(true)}
               >
-                邀请成员
+                邀请{memberLabel}
               </Button>
             )}
-            <Button
-              danger
-              disabled={members?.records.some(
-                (member) => member.userId === user?.id && member.role === "owner",
-              )}
-              onClick={() =>
-                modal.confirm({
-                  title: "退出此实体？",
-                  content: "退出后将失去相应管理权限。所有者不能通过此入口退出。",
-                  onOk: async () => {
-                    await run(
-                      () => AccessAPI.leave(kind, id),
-                      () => {},
-                    );
-                    void navigate(`/dashboard/${kind}`);
-                  },
-                })
-              }
-            >
-              退出成员关系
-            </Button>
+            {showLeaveButton && (
+              <Button
+                danger
+                disabled={currentMember?.role === "owner"}
+                onClick={() =>
+                  modal.confirm({
+                    title: "退出此实体？",
+                    content: "退出后将失去相应管理权限。所有者不能通过此入口退出。",
+                    onOk: async () => {
+                      await run(
+                        () => AccessAPI.leave(kind, id),
+                        () => {},
+                      );
+                      void navigate(`/dashboard/${kind}`);
+                    },
+                  })
+                }
+              >
+                退出{memberLabel}关系
+              </Button>
+            )}
           </Space>
         </Flex>
       </DefaultContainer>
       <Alert
         type="info"
-        title="所有者可邀请和移除成员；所有者转移暂不支持。普通成员可以主动退出。"
+        title={`所有者可邀请和移除${memberLabel}；所有者转移暂不支持。普通${memberLabel}可以主动退出。`}
       />
       <Tabs
         activeKey={tab}
@@ -190,7 +193,7 @@ export default function EntityAccess({ kind }: { kind: EntityKind }) {
         items={[
           {
             key: "members",
-            label: "成员",
+            label: memberLabel,
             children: (
               <Table<Member>
                 rowKey="id"
@@ -225,7 +228,7 @@ export default function EntityAccess({ kind }: { kind: EntityKind }) {
                   { title: "邮箱", dataIndex: "email" },
                   {
                     title: "角色",
-                    render: (_, v) => <Tag>{v.role === "owner" ? "所有者" : "成员"}</Tag>,
+                    render: (_, v) => <Tag>{v.role === "owner" ? "所有者" : memberLabel}</Tag>,
                   },
                   {
                     title: "操作",
@@ -235,7 +238,7 @@ export default function EntityAccess({ kind }: { kind: EntityKind }) {
                         disabled={!canManage || v.role === "owner" || v.userId === user?.id}
                         onClick={() =>
                           modal.confirm({
-                            title: `移除成员 ${v.name}？`,
+                            title: `移除${memberLabel} ${v.name}？`,
                             onOk: () =>
                               run(() => AccessAPI.removeMember(kind, id, v.id), refreshMembers),
                           })
@@ -385,7 +388,7 @@ export default function EntityAccess({ kind }: { kind: EntityKind }) {
         ]}
       />
       <Modal
-        title="邀请成员"
+        title={`邀请${memberLabel}`}
         open={inviteOpen}
         onCancel={() => setInviteOpen(false)}
         onOk={() => form.submit()}
@@ -410,7 +413,7 @@ export default function EntityAccess({ kind }: { kind: EntityKind }) {
           }}
         >
           <Form.Item
-            label="成员邮箱"
+            label={`${memberLabel}邮箱`}
             name="email"
             rules={[{ required: true }, { type: "email" }, { max: 254 }]}
           >

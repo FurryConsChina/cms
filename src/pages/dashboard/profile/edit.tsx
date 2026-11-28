@@ -240,13 +240,21 @@ function ProfileEditor({ session }: { session: EditorSession }) {
             <Form.Item
               label="标识"
               name="slug"
-              extra="用于网址，只能使用字母、数字和连字符。"
+              extra={
+                session.mode === "edit"
+                  ? "标识用于网址，创建后不可修改。"
+                  : "用于网址，只能使用字母、数字和连字符，创建后不可修改。"
+              }
               rules={[
                 { required: true, message: "请填写标识" },
                 { pattern: /^[a-zA-Z0-9-]+$/, message: "只能使用字母、数字和连字符" },
               ]}
             >
-              <Input maxLength={64} placeholder="例如 fox-studio" />
+              <Input
+                maxLength={64}
+                disabled={session.mode === "edit"}
+                placeholder="例如 fox-studio"
+              />
             </Form.Item>
             <Form.Item label="类型" name="kind">
               <Select options={toOptions(kindLabels)} />

@@ -77,6 +77,8 @@ const auditVerbLabels: Record<string, string> = {
   sitemap_generated: "生成站点地图",
   password_changed: "修改密码",
   password_reset: "重置密码",
+  email_verified: "验证邮箱",
+  batch_approved: "批量审批",
   batch_disabled: "批量禁用",
   batch_enabled: "批量启用",
   batch_deleted: "批量删除",

@@ -6,7 +6,6 @@ import {
   Button,
   Dropdown,
   Flex,
-  Input,
   Popover,
   Select,
   Space,
@@ -33,6 +32,7 @@ import dayjs from "dayjs";
 import { AdminApplicationApi } from "@/api/cms/admin/application";
 import { AdminUserApi } from "@/api/cms/admin/user";
 import ApplicationEditor from "@/components/application/ApplicationEditor";
+import TableFilterDropdown from "@/components/common/TableFilterDropdown";
 import DefaultContainer from "@/components/layout/Container";
 import { useAdminApplicationsList } from "@/hooks/api/application/useAdminApplicationsList";
 import type { Application, ApplicationStatusFilter } from "@/types/application";
@@ -51,7 +51,6 @@ export default function AdminApplicationsPage() {
 
   const [current, setCurrent] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState<string | undefined>();
   const [status, setStatus] = useState<ApplicationStatusFilter | undefined>();
   const [userId, setUserId] = useState<string | undefined>(
@@ -111,7 +110,6 @@ export default function AdminApplicationsPage() {
   };
 
   const resetFilters = () => {
-    setSearchInput("");
     setSearch(undefined);
     setStatus(undefined);
     setUserSearch("");
@@ -283,6 +281,10 @@ export default function AdminApplicationsPage() {
       title: "应用名称",
       dataIndex: "name",
       key: "name",
+      filteredValue: search ? [search] : null,
+      filterDropdown: (props) => (
+        <TableFilterDropdown {...props} placeholder="搜索应用名称或描述" confirmText="搜索" />
+      ),
     },
     {
       title: "应用描述",
@@ -294,6 +296,40 @@ export default function AdminApplicationsPage() {
       title: "所属用户",
       key: "owner",
       width: 220,
+      filteredValue: userId ? [userId] : null,
+      filterDropdown: ({ selectedKeys, setSelectedKeys, confirm, clearFilters }) => (
+        <div style={{ padding: 8 }} onKeyDown={(event) => event.stopPropagation()}>
+          <Space orientation="vertical">
+            <Select
+              allowClear
+              showSearch={{
+                filterOption: false,
+                onSearch: setUserSearch,
+              }}
+              loading={userOptionsFetching}
+              placeholder="搜索并选择所属用户"
+              value={selectedKeys[0] as string | undefined}
+              options={userOptions}
+              onChange={(value) => setSelectedKeys(value ? [value] : [])}
+              style={{ width: 260 }}
+            />
+            <Space>
+              <Button type="primary" size="small" onClick={() => confirm({ closeDropdown: true })}>
+                筛选
+              </Button>
+              <Button
+                size="small"
+                onClick={() => {
+                  setUserSearch("");
+                  clearFilters?.({ confirm: true, closeDropdown: true });
+                }}
+              >
+                重置
+              </Button>
+            </Space>
+          </Space>
+        </div>
+      ),
       render: (_, record) => {
         if (!record.owner) return "—";
         return (
@@ -360,8 +396,11 @@ export default function AdminApplicationsPage() {
     {
       title: "状态",
       dataIndex: "disabledAt",
-      key: "disabledAt",
+      key: "status",
       width: 110,
+      filters: statusOptions.map(({ value, label }) => ({ text: label, value })),
+      filterMultiple: false,
+      filteredValue: status ? [status] : null,
       render: (_, record) =>
         record.disabledAt ? (
           <Tooltip title={`禁用时间：${dayjs(record.disabledAt).format("YYYY/MM/DD HH:mm:ss")}`}>
@@ -449,6 +488,17 @@ export default function AdminApplicationsPage() {
           </Title>
 
           <Space wrap>
+            {userId && (
+              <Button
+                danger
+                disabled={busy}
+                icon={<IconKeyOff size={15} />}
+                onClick={() => handleRevokeTokens({ userIds: [userId] })}
+              >
+                吊销该用户全部应用令牌
+              </Button>
+            )}
+            {hasFilters && <Button onClick={resetFilters}>重置筛选</Button>}
             <Button
               icon={<IconRefresh size={16} stroke={1.5} />}
               loading={isFetching}
@@ -471,68 +521,6 @@ export default function AdminApplicationsPage() {
       </DefaultContainer>
 
       <div className="shadow-sm mt-4 p-4 rounded-xl bg-white space-y-4">
-        <Flex justify="space-between" align="center" wrap gap={12}>
-          <Space wrap>
-            <Input.Search
-              allowClear
-              placeholder="搜索应用名称或描述"
-              value={searchInput}
-              onChange={(e) => {
-                const value = e.target.value;
-                setSearchInput(value);
-                if (!value) {
-                  setSearch(undefined);
-                  setCurrent(1);
-                  setSelectedRowKeys([]);
-                }
-              }}
-              onSearch={(value) => {
-                setSearch(value.trim() || undefined);
-                setCurrent(1);
-                setSelectedRowKeys([]);
-              }}
-              style={{ width: 220 }}
-            />
-            <Select
-              allowClear
-              showSearch={{
-                filterOption: false,
-                onSearch: setUserSearch,
-              }}
-              loading={userOptionsFetching}
-              placeholder="按所属用户筛选"
-              value={userId}
-              options={userOptions}
-              style={{ width: 240 }}
-              onChange={(value) => syncUserId(value)}
-            />
-            <Select
-              allowClear
-              placeholder="按状态筛选"
-              value={status}
-              options={statusOptions}
-              style={{ width: 140 }}
-              onChange={(value) => {
-                setStatus(value);
-                setCurrent(1);
-                setSelectedRowKeys([]);
-              }}
-            />
-            {hasFilters && <Button onClick={resetFilters}>重置筛选</Button>}
-          </Space>
-
-          {userId && (
-            <Button
-              danger
-              disabled={busy}
-              icon={<IconKeyOff size={15} />}
-              onClick={() => handleRevokeTokens({ userIds: [userId] })}
-            >
-              吊销该用户全部应用令牌
-            </Button>
-          )}
-        </Flex>
-
         {selectedRowKeys.length > 0 && (
           <Flex
             justify="space-between"
@@ -594,6 +582,18 @@ export default function AdminApplicationsPage() {
           columns={columns}
           loading={isPending}
           dataSource={data?.records ?? []}
+          onChange={(_pagination, values, _sorter, extra) => {
+            if (extra.action !== "filter") return;
+            setSearch((values.name?.[0] as string | undefined)?.trim() || undefined);
+            setStatus((values.status?.[0] as ApplicationStatusFilter | undefined) || undefined);
+            const nextUserId = (values.owner?.[0] as string | undefined) || undefined;
+            if (nextUserId !== userId) {
+              syncUserId(nextUserId);
+            } else {
+              setCurrent(1);
+              setSelectedRowKeys([]);
+            }
+          }}
           rowSelection={{
             selectedRowKeys,
             onChange: (keys) => setSelectedRowKeys(keys as string[]),

@@ -108,7 +108,7 @@ export default function ProfilePage() {
           >
             编辑
           </Button>
-          <Button onClick={() => navigate(`/dashboard/profile/${record.id}/access`)}>成员</Button>
+          <Button onClick={() => navigate(`/dashboard/profile/${record.id}/access`)}>协作者</Button>
           {platform && (
             <Button
               danger

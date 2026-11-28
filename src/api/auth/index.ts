@@ -31,6 +31,15 @@ export class AuthAPI {
     return (await Axios.post<{ success: boolean }>("/cms/auth/reset-password", body)).data;
   }
 
+  static async verifyEmail(body: { email: string; code: string }) {
+    return (await Axios.post<{ success: boolean }>("/cms/auth/verify-email", body)).data;
+  }
+
+  static async resendVerificationEmail(body: { email: string; captchaToken: string }) {
+    return (await Axios.post<{ success: boolean }>("/cms/auth/resend-verification-email", body))
+      .data;
+  }
+
   static async logout() {
     await Axios.post("/cms/auth/logout");
   }

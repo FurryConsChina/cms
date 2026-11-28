@@ -3,6 +3,8 @@ export type User = {
   id: string;
   name: string;
   role: string;
+  emailVerifiedAt: string | null;
+  approvedAt: string | null;
 };
 
 export type AdminUser = User & {
@@ -11,7 +13,7 @@ export type AdminUser = User & {
   updatedAt: string | null;
 };
 
-export type UserStatusFilter = "active" | "disabled";
+export type UserStatusFilter = "active" | "disabled" | "pending_verification" | "pending_approval";
 
 export enum UserRole {
   Admin = "admin",

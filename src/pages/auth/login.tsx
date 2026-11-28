@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { IconFileDescription } from "@tabler/icons-react";
 import { CapWidget, CapWidgetRef } from "@/components/cap-widget/CapWidget";
+import { apiErrorMessage } from "@/utils/apiError";
 import { AxiosError } from "axios";
 
 const { Link } = Typography;
@@ -18,7 +19,14 @@ export default function Auth() {
   const capWidgetRef = useRef<CapWidgetRef>(null);
 
   const [currentSegment, setCurrentSegment] = useState<"login" | "register" | "reset">("login");
-  const [registeredPendingApproval, setRegisteredPendingApproval] = useState(false);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+  const [pendingApprovalHint, setPendingApprovalHint] = useState(false);
+
+  const goToVerifyEmail = (email?: string) => {
+    const trimmed = email?.trim();
+    const query = trimmed ? `?email=${encodeURIComponent(trimmed)}` : "";
+    void navigate(`/auth/verify-email${query}`);
+  };
 
   const loginMutation = useMutation({
     mutationFn: AuthAPI.login,
@@ -31,12 +39,20 @@ export default function Auth() {
     onError: (error) => {
       capWidgetRef.current?.reset();
       form.setFieldValue("captchaToken", undefined);
+      setUnverifiedEmail(null);
+      setPendingApprovalHint(false);
       if (error instanceof AxiosError) {
         if (error.response?.status === 404) {
           message.error("邮箱或密码错误");
           return;
         }
-        message.error(error.response?.data?.message || "登录失败");
+        const code = (error.response?.data as { code?: string } | undefined)?.code;
+        if (code === "E_EMAIL_NOT_VERIFIED") {
+          setUnverifiedEmail(String(form.getFieldValue("email") ?? "").trim());
+        } else if (code === "E_ACCOUNT_PENDING_APPROVAL") {
+          setPendingApprovalHint(true);
+        }
+        message.error(apiErrorMessage(error, "登录失败"));
       } else {
         message.error("登录失败: 未知错误");
       }
@@ -55,10 +71,10 @@ export default function Auth() {
       }
       capWidgetRef.current?.reset();
       form.resetFields();
-      form.setFieldValue("email", data.user.email);
-      setRegisteredPendingApproval(true);
-      setCurrentSegment("login");
-      message.success("注册成功，账号需管理员启用后才可登录");
+      message.success("注册成功，请查收邮箱中的验证码完成激活");
+      void navigate(
+        `/auth/verify-email?email=${encodeURIComponent(data.user.email)}&from=register`,
+      );
     },
     onError: (error) => {
       capWidgetRef.current?.reset();
@@ -68,7 +84,7 @@ export default function Auth() {
           message.error("该邮箱已被注册");
           return;
         }
-        message.error(error.response?.data?.message || "注册失败");
+        message.error(apiErrorMessage(error, "注册失败"));
       } else {
         message.error("注册失败: 未知错误");
       }
@@ -121,7 +137,8 @@ export default function Auth() {
                 style={{ marginBottom: 8 }}
                 onChange={(value) => {
                   setCurrentSegment(value as "login" | "register" | "reset");
-                  setRegisteredPendingApproval(false);
+                  setUnverifiedEmail(null);
+                  setPendingApprovalHint(false);
                   form.resetFields();
                   capWidgetRef.current?.reset();
                 }}
@@ -131,12 +148,38 @@ export default function Auth() {
                 ]}
               />
 
-              {(currentSegment === "register" ||
-                (registeredPendingApproval && currentSegment === "login")) && (
+              {currentSegment === "register" && (
                 <Alert
                   type="info"
                   showIcon
-                  title="由于最近攻击频发，我们将自助注册改为了人工审核，因此新账户注册后将默认禁用。请在注册后加入 QQ群 1017445302 联系群主开通账户，感谢您的支持与配合。"
+                  title="新账号注册后需先通过邮箱验证码激活，再由管理员人工审批通过后方可登录。完成邮箱验证后请加入 QQ群 1017445302 联系群主审批开通，感谢您的支持与配合。"
+                  style={{ marginBottom: 12 }}
+                />
+              )}
+
+              {currentSegment === "login" && unverifiedEmail !== null && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  title="该账号尚未完成邮箱验证，请先验证邮箱后再登录。"
+                  action={
+                    <Button
+                      size="small"
+                      type="primary"
+                      onClick={() => goToVerifyEmail(unverifiedEmail)}
+                    >
+                      前往验证
+                    </Button>
+                  }
+                  style={{ marginBottom: 12 }}
+                />
+              )}
+
+              {currentSegment === "login" && pendingApprovalHint && (
+                <Alert
+                  type="info"
+                  showIcon
+                  title="您的邮箱已验证，账号正在等待管理员审批。请加入 QQ群 1017445302 联系群主审批开通。"
                   style={{ marginBottom: 12 }}
                 />
               )}
@@ -188,6 +231,14 @@ export default function Auth() {
                   <Flex justify="space-between" style={{ marginTop: 8 }}>
                     <Link href="/auth/reset-password" style={{ fontSize: 14 }}>
                       忘记密码了吗？
+                    </Link>
+                    <Link
+                      onClick={() =>
+                        goToVerifyEmail(form.getFieldValue("email") as string | undefined)
+                      }
+                      style={{ fontSize: 14 }}
+                    >
+                      验证邮箱
                     </Link>
                   </Flex>
                 )}
