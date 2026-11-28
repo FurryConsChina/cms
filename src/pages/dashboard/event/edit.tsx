@@ -5,9 +5,11 @@ import useSWR from "swr";
 import { IconArrowLeft } from "@tabler/icons-react";
 import { pickBy } from "es-toolkit";
 import dayjs from "dayjs";
-import { Button, Divider, Typography, Flex, App, Form, Space, Spin, Tabs, Tag } from "antd";
+import { Badge, Button, Divider, Typography, Flex, App, Form, Space, Spin, Tabs, Tag } from "antd";
 import { Region } from "@/types/region";
 import { EditEventApiBody, EventAPI } from "@/api/cms/event";
+import { OfferAPI } from "@/api/cms/offer";
+import { ParticipantAPI } from "@/api/cms/participant";
 import DefaultContainer from "@/components/layout/Container";
 import useUnsavedChangesGuard from "@/hooks/useUnsavedChangesGuard";
 import { useZodValidateData as validateData } from "@/utils/form";
@@ -39,7 +41,6 @@ dayjs.locale("zh-cn");
 const { Title } = Typography;
 
 const OfferPanel = lazy(() => import("@/components/event/edit/OfferPanel"));
-const BenefitPanel = lazy(() => import("@/components/event/edit/BenefitPanel"));
 const ParticipantPanel = lazy(() => import("@/components/event/edit/ParticipantPanel"));
 const ParticipantEditor = lazy(() => import("@/components/event/edit/ParticipantEditor"));
 const PosterRecognitionPanel = lazy(() => import("@/components/event/edit/PosterRecognitionPanel"));
@@ -59,6 +60,24 @@ export default function EventEditPage() {
     eventId ? ["event-detail", eventId] : null,
     () => EventAPI.getEventDetail({ id: eventId! }),
     { revalidateOnFocus: false, revalidateOnReconnect: false },
+  );
+  const { data: tabSummary } = useSWR(
+    admin && eventId ? ["event-tab-summary", eventId] : null,
+    async ([, id]: [string, string]) => {
+      const [offers, draftOffers, participants, draftParticipants] = await Promise.all([
+        OfferAPI.list({ eventId: id, current: 1, pageSize: 1 }),
+        OfferAPI.list({ eventId: id, publishStatus: "draft", current: 1, pageSize: 1 }),
+        ParticipantAPI.list({ eventId: id, current: 1, pageSize: 1 }),
+        ParticipantAPI.list({ eventId: id, publishStatus: "draft", current: 1, pageSize: 1 }),
+      ]);
+      return {
+        offerTotal: offers.total,
+        offerDrafts: draftOffers.total,
+        participantTotal: participants.total,
+        participantDrafts: draftParticipants.total,
+      };
+    },
+    { revalidateOnFocus: false },
   );
   const reloadEvent = async () => {
     const refreshed = await EventAPI.getEventDetail({ id: eventId! });
@@ -148,14 +167,48 @@ export default function EventEditPage() {
       {admin && (
         <nav aria-label="展会编辑导航">
           <Tabs
-            activeKey={section === "basic" ? basePath : `${basePath}/${section}`}
+            activeKey={
+              section === "basic"
+                ? basePath
+                : section === "benefits"
+                  ? `${basePath}/offers`
+                  : `${basePath}/${section}`
+            }
             className="[&_.ant-tabs-nav]:mb-0 [&_.ant-tabs-nav::before]:border-b-0"
             items={[
               { key: basePath, label: "基础资料" },
-              { key: `${basePath}/offers`, label: "票档" },
-              { key: `${basePath}/benefits`, label: "票档权益" },
-              { key: `${basePath}/participants`, label: "参加者" },
-              { key: `${basePath}/poster-recognition`, label: "识别海报" },
+              {
+                key: `${basePath}/offers`,
+                label: (
+                  <Space size={6}>
+                    <span>票务{tabSummary ? ` (${tabSummary.offerTotal})` : ""}</span>
+                    {tabSummary && tabSummary.offerDrafts > 0 && (
+                      <Badge
+                        color="orange"
+                        title={`有 ${tabSummary.offerDrafts} 个草稿票档待发布`}
+                      />
+                    )}
+                  </Space>
+                ),
+              },
+              {
+                key: `${basePath}/participants`,
+                label: (
+                  <Space size={6}>
+                    <span>参加者{tabSummary ? ` (${tabSummary.participantTotal})` : ""}</span>
+                    {tabSummary && tabSummary.participantDrafts > 0 && (
+                      <Badge
+                        color="orange"
+                        title={`有 ${tabSummary.participantDrafts} 位草稿参加者待发布`}
+                      />
+                    )}
+                  </Space>
+                ),
+              },
+              {
+                key: `${basePath}/poster-recognition`,
+                label: `识别海报${event ? ` (${event.poster.length})` : ""}`,
+              },
             ]}
             onChange={(path) => {
               Promise.resolve(navigate(path)).catch((error: unknown) => {
@@ -167,10 +220,11 @@ export default function EventEditPage() {
       )}
       {event ? (
         <Suspense key={eventId} fallback={loading}>
-          {section === "offers" ? (
-            <OfferPanel eventId={eventId} />
-          ) : section === "benefits" ? (
-            <BenefitPanel eventId={eventId} />
+          {section === "offers" || section === "benefits" ? (
+            <OfferPanel
+              eventId={eventId}
+              initialView={section === "benefits" ? "benefits" : "offers"}
+            />
           ) : section === "poster-recognition" ? (
             <PosterRecognitionPanel event={event} />
           ) : section === "participants" ? (

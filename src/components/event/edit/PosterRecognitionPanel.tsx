@@ -1,50 +1,108 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { uniqBy } from "es-toolkit";
-import { IconSettings } from "@tabler/icons-react";
+import {
+  IconCheck,
+  IconCopy,
+  IconFocus2,
+  IconPlayerPlay,
+  IconSettings,
+  IconSparkles,
+  IconX,
+} from "@tabler/icons-react";
 import {
   Alert,
   App,
   AutoComplete,
   Button,
   Card,
+  Checkbox,
   Divider,
+  Drawer,
   Empty,
   Flex,
   Form,
   Image,
   Input,
-  List,
   Modal,
+  Select,
   Space,
   Tag,
   Typography,
+  theme,
 } from "antd";
-import { useSWRConfig } from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import { OfferAPI, offerSchema } from "@/api/cms/offer";
 import { ParticipantAPI, participantSchema } from "@/api/cms/participant";
 import DefaultContainer from "@/components/layout/Container";
 import useMediaBusy from "@/components/media/useMediaBusy";
+import { publishStatusLabels } from "@/consts/publishStatus";
 import useUnsavedChangesGuard from "@/hooks/useUnsavedChangesGuard";
 import type { EventItem } from "@/types/event";
 import type { MediaBinding } from "@/types/media";
+import type { Offer, Participant } from "@/types/participant";
+import type { PublishStatus } from "@/types/publishStatus";
+import type { List } from "@/types/request";
 import { apiErrorMessage } from "@/utils/apiError";
 import { toNullable } from "@/utils/form";
 import { imageUrl } from "@/utils/imageLoader";
 import { OfferFields } from "./OfferPanel";
 import ParticipantFields from "./ParticipantFields";
+import PosterRegionViewer, { type RegionOverlayItem } from "./PosterRegionViewer";
 import {
   listModels,
   modelEndpoint,
   recognizePoster,
   type LocalModelSettings,
   type PosterRecognitionResult,
-  type RecognizedParticipant,
   type RecognizedOffer,
+  type RecognizedParticipant,
 } from "./posterRecognition";
 
 const settingsKey = "poster-recognition-model";
 const recognitionTimeoutMs = 5 * 60 * 1000;
 const defaultSettings = { baseUrl: "http://127.0.0.1:3425", model: "codex/gpt-6-astra" };
+
+function sessionStateKey(eventId: string) {
+  return `poster-recognition-state:${eventId}`;
+}
+
+interface PersistedRecognitionState {
+  result: PosterRecognitionResult;
+  createdIds: string[];
+  recognizedAssetIds: string[];
+  hasRecognized: boolean;
+}
+
+function loadSessionState(eventId: string): PersistedRecognitionState {
+  try {
+    const raw = sessionStorage.getItem(sessionStateKey(eventId));
+    if (!raw) {
+      return {
+        result: { offers: [], participants: [] },
+        createdIds: [],
+        recognizedAssetIds: [],
+        hasRecognized: false,
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<PersistedRecognitionState>;
+    return {
+      result: {
+        offers: Array.isArray(parsed.result?.offers) ? parsed.result.offers : [],
+        participants: Array.isArray(parsed.result?.participants) ? parsed.result.participants : [],
+      },
+      createdIds: Array.isArray(parsed.createdIds) ? parsed.createdIds : [],
+      recognizedAssetIds: Array.isArray(parsed.recognizedAssetIds) ? parsed.recognizedAssetIds : [],
+      hasRecognized: Boolean(parsed.hasRecognized),
+    };
+  } catch {
+    return {
+      result: { offers: [], participants: [] },
+      createdIds: [],
+      recognizedAssetIds: [],
+      hasRecognized: false,
+    };
+  }
+}
 
 function initialSettings(): LocalModelSettings {
   try {
@@ -62,14 +120,20 @@ function initialSettings(): LocalModelSettings {
 }
 
 type Selection =
-  | { kind: "offer"; index: number; value: RecognizedOffer }
-  | { kind: "participant"; index: number; value: RecognizedParticipant };
+  | { kind: "offer"; value: RecognizedOffer }
+  | { kind: "participant"; value: RecognizedParticipant };
+
+type FocusedItem =
+  | { kind: "offer"; value: RecognizedOffer }
+  | { kind: "participant"; value: RecognizedParticipant };
 
 const participantRoles = { guest: "嘉宾", exhibitor: "展商", sponsor: "赞助商", media: "媒体" };
 
 export default function PosterRecognitionPanel({ event }: { event: EventItem }) {
   const { message, modal } = App.useApp();
+  const { token } = theme.useToken();
   const { mutate } = useSWRConfig();
+
   const [settings, setSettings] = useState(initialSettings);
   const [settingsDraft, setSettingsDraft] = useState(settings);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -77,24 +141,69 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
   const [modelsLoading, setModelsLoading] = useState(false);
   const [modelsError, setModelsError] = useState("");
   const [modelRefresh, setModelRefresh] = useState(0);
-  const images = uniqBy(
-    event.poster
-      .map((media, index) => ({
-        ...media,
-        label: media.title || `详情海报 ${index + 1}`,
-      }))
-      .filter((media) => media.url),
-    (media) => media.mediaAssetId,
+
+  const images = useMemo(
+    () =>
+      uniqBy(
+        event.poster
+          .map((media, index) => ({
+            ...media,
+            label: media.title || `详情海报 ${index + 1}`,
+          }))
+          .filter((media) => media.url),
+        (media) => media.mediaAssetId,
+      ),
+    [event.poster],
   );
-  const [result, setResult] = useState<PosterRecognitionResult>({ offers: [], participants: [] });
-  const [hasRecognized, setHasRecognized] = useState(false);
-  const [created, setCreated] = useState<string[]>([]);
+
+  const initialPersisted = useMemo(() => loadSessionState(event.id), [event.id]);
+  const [result, setResult] = useState<PosterRecognitionResult>(initialPersisted.result);
+  const [createdIds, setCreatedIds] = useState<string[]>(initialPersisted.createdIds);
+  const [recognizedAssetIds, setRecognizedAssetIds] = useState<string[]>(
+    initialPersisted.recognizedAssetIds,
+  );
+  const [hasRecognized, setHasRecognized] = useState<boolean>(initialPersisted.hasRecognized);
+
+  // 加载现有票档与参加者，用于在识别结果中标出潜在重复项。
+  const { data: existingOffers } = useSWR<List<Offer>, Error>(
+    ["recognition-existing-offers", event.id],
+    () => OfferAPI.list({ eventId: event.id, current: 1, pageSize: 100 }),
+  );
+  const { data: existingParticipants } = useSWR<List<Participant>, Error>(
+    ["recognition-existing-participants", event.id],
+    () => ParticipantAPI.list({ eventId: event.id, current: 1, pageSize: 100 }),
+  );
+
+  const existingOfferNames = useMemo(
+    () => new Set((existingOffers?.records ?? []).map((item) => item.name.trim().toLowerCase())),
+    [existingOffers],
+  );
+  const existingParticipantNames = useMemo(
+    () =>
+      new Set(
+        (existingParticipants?.records ?? [])
+          .map((item) => (item.profile?.name || item.organization?.name || "").trim().toLowerCase())
+          .filter(Boolean),
+      ),
+    [existingParticipants],
+  );
+
+  const [selectedOfferIds, setSelectedOfferIds] = useState<string[]>([]);
+  const [batchPublishStatus, setBatchPublishStatus] = useState<PublishStatus>("published");
+  const [batchCreating, setBatchCreating] = useState(false);
+
+  const [focusedId, setFocusedId] = useState<string>();
   const [recognizingImage, setRecognizingImage] = useState<string>();
+  const [batchProgress, setBatchProgress] = useState<{ current: number; total: number }>();
   const recognitionRef = useRef<AbortController | null>(null);
   const recognitionTimerRef = useRef<number | undefined>(undefined);
+  const batchCanceledRef = useRef(false);
   const recognizing = !!recognizingImage;
-  const [opening, setOpening] = useState<string>();
+
+  const [openingId, setOpeningId] = useState<string>();
   const [selection, setSelection] = useState<Selection>();
+  const [copiedName, setCopiedName] = useState<string>();
+  const copyTimerRef = useRef<number | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const [dirty, setDirty] = useState(false);
@@ -102,15 +211,42 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
   const { busy: mediaBusy, onBusyChange } = useMediaBusy();
   const { confirmationModal } = useUnsavedChangesGuard({
     dirty: !!selection && (dirty || form.isFieldsTouched()),
-    busy: saving || submitting.current || mediaBusy || !!opening || recognizing,
+    busy: saving || submitting.current || mediaBusy || !!openingId || recognizing || batchCreating,
   });
 
   useEffect(() => {
+    const next = loadSessionState(event.id);
+    setResult(next.result);
+    setCreatedIds(next.createdIds);
+    setRecognizedAssetIds(next.recognizedAssetIds);
+    setHasRecognized(next.hasRecognized);
+    setSelectedOfferIds([]);
+    setFocusedId(undefined);
+  }, [event.id]);
+
+  useEffect(() => {
+    try {
+      const payload: PersistedRecognitionState = {
+        result,
+        createdIds,
+        recognizedAssetIds,
+        hasRecognized,
+      };
+      sessionStorage.setItem(sessionStateKey(event.id), JSON.stringify(payload));
+    } catch {
+      // sessionStorage 不可用时静默降级为内存状态。
+    }
+  }, [event.id, result, createdIds, recognizedAssetIds, hasRecognized]);
+
+  useEffect(() => {
     return () => {
+      batchCanceledRef.current = true;
       const controller = recognitionRef.current;
       recognitionRef.current = null;
       window.clearTimeout(recognitionTimerRef.current);
       recognitionTimerRef.current = undefined;
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = undefined;
       controller?.abort();
     };
   }, []);
@@ -139,6 +275,37 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
       controller.abort();
     };
   }, [settingsOpen, draftBaseUrl, draftToken, modelRefresh]);
+
+  const allItems: FocusedItem[] = useMemo(
+    () => [
+      ...result.offers.map((value) => ({ kind: "offer" as const, value })),
+      ...result.participants.map((value) => ({ kind: "participant" as const, value })),
+    ],
+    [result],
+  );
+
+  const focusedItem: FocusedItem | undefined = useMemo(() => {
+    if (!allItems.length) return undefined;
+    if (focusedId) {
+      const found = allItems.find((item) => item.value.id === focusedId);
+      if (found) return found;
+    }
+    return allItems.find((item) => item.value.sourceRegion) ?? allItems[0];
+  }, [allItems, focusedId]);
+
+  const focusedPosterOverlays: RegionOverlayItem[] = useMemo(() => {
+    if (!focusedItem) return [];
+    const targetAssetId = focusedItem.value.sourceMediaAssetId;
+    return allItems
+      .filter((item) => item.value.sourceMediaAssetId === targetAssetId && item.value.sourceRegion)
+      .map((item) => ({
+        id: item.value.id,
+        label: `${item.kind === "offer" ? "票档" : "参与者"}：${item.value.name}`,
+        region: item.value.sourceRegion!,
+        active: item.value.id === focusedItem.value.id,
+        onSelect: () => setFocusedId(item.value.id),
+      }));
+  }, [allItems, focusedItem]);
 
   const showAllModels = models.some((model) => model === settingsDraft.model);
   const modelOptions = showAllModels
@@ -174,8 +341,8 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
     }
   };
 
-  const recognize = async (image: MediaBinding) => {
-    if (recognitionRef.current) return;
+  const recognizeOne = async (image: MediaBinding & { label: string }): Promise<boolean> => {
+    if (recognitionRef.current) return false;
     const controller = new AbortController();
     recognitionRef.current = controller;
     setRecognizingImage(image.mediaAssetId);
@@ -194,15 +361,25 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
         settings,
         controller.signal,
       );
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) return false;
       setResult((current) => ({
         offers: [...current.offers, ...next.offers],
         participants: [...current.participants, ...next.participants],
       }));
+      setRecognizedAssetIds((current) =>
+        current.includes(image.mediaAssetId) ? current : [...current, image.mediaAssetId],
+      );
       setHasRecognized(true);
+      const firstNew = next.offers[0] ?? next.participants[0];
+      if (firstNew) setFocusedId(firstNew.id);
       if (incomplete) {
-        message.warning("模型返回的部分结果不完整，已保留可用内容，请核对海报。");
+        message.warning(`${image.label} 返回的部分结果不完整，已保留可用内容，请核对海报。`);
+      } else {
+        message.success(
+          `${image.label} 识别完成：${next.offers.length} 个票档、${next.participants.length} 位参与者`,
+        );
       }
+      return true;
     } catch (error) {
       if (recognitionRef.current === controller) {
         if (controller.signal.aborted && timedOut) {
@@ -213,6 +390,7 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
           message.error(apiErrorMessage(error));
         }
       }
+      return false;
     } finally {
       window.clearTimeout(timer);
       if (recognitionRef.current === controller) {
@@ -223,10 +401,56 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
     }
   };
 
+  const recognizeUnprocessedAll = async () => {
+    const pending = images.filter((img) => !recognizedAssetIds.includes(img.mediaAssetId));
+    if (!pending.length || recognizing) return;
+    batchCanceledRef.current = false;
+    for (let index = 0; index < pending.length; index += 1) {
+      if (batchCanceledRef.current) break;
+      setBatchProgress({ current: index + 1, total: pending.length });
+      const ok = await recognizeOne(pending[index]);
+      if (!ok && batchCanceledRef.current) break;
+    }
+    setBatchProgress(undefined);
+  };
+
+  const cancelRecognition = () => {
+    batchCanceledRef.current = true;
+    recognitionRef.current?.abort();
+  };
+
+  const removeCandidate = (kind: "offer" | "participant", id: string) => {
+    setResult((current) => ({
+      offers: kind === "offer" ? current.offers.filter((item) => item.id !== id) : current.offers,
+      participants:
+        kind === "participant"
+          ? current.participants.filter((item) => item.id !== id)
+          : current.participants,
+    }));
+    setSelectedOfferIds((current) => current.filter((item) => item !== id));
+    if (focusedId === id) setFocusedId(undefined);
+  };
+
+  const revalidateEventLists = async () => {
+    await mutate(
+      (key: unknown) =>
+        Array.isArray(key) &&
+        [
+          "offers",
+          "offer-total",
+          "participants",
+          "event-tab-summary",
+          "recognition-existing-offers",
+          "recognition-existing-participants",
+        ].includes(String(key[0])) &&
+        key[1] === event.id,
+    );
+  };
+
   const openCandidate = async (next: Selection) => {
-    if (opening || selection) return;
-    const key = `${next.kind}-${next.index}`;
-    setOpening(key);
+    if (openingId || selection) return;
+    setFocusedId(next.value.id);
+    setOpeningId(next.value.id);
     try {
       const { total } =
         next.kind === "offer"
@@ -238,12 +462,13 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
           ? {
               eventId: event.id,
               sortOrder: total,
+              publishStatus: batchPublishStatus,
               name: next.value.name,
               description: next.value.description,
               price: next.value.priceKind === "current" ? next.value.price : null,
               priceNote: next.value.priceNote,
-              currency: next.value.currency,
-              availability: next.value.availability,
+              currency: next.value.currency ?? "CNY",
+              availability: next.value.availability ?? "upcoming",
               saleStartAt: next.value.saleStartAt,
               saleEndAt: next.value.saleEndAt,
               admissionDates: [],
@@ -252,7 +477,8 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
           : {
               eventId: event.id,
               sortOrder: total,
-              role: next.value.role,
+              publishStatus: batchPublishStatus,
+              role: next.value.role ?? "guest",
               description: next.value.description,
               booth: next.value.booth,
               appearanceDates: next.value.appearanceDates ?? [],
@@ -270,7 +496,7 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
     } catch (error) {
       message.error(apiErrorMessage(error));
     } finally {
-      setOpening(undefined);
+      setOpeningId(undefined);
     }
   };
 
@@ -292,7 +518,10 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
   const submit = async (values: Record<string, unknown>) => {
     if (!selection || submitting.current || mediaBusy) return;
     const { subjectType, ...formFields } = values;
-    const fields = { ...formFields, publishStatus: "draft" };
+    const fields = {
+      ...formFields,
+      publishStatus: (formFields.publishStatus as PublishStatus | undefined) ?? "draft",
+    };
     const parsed =
       selection.kind === "offer"
         ? offerSchema.safeParse(toNullable(fields))
@@ -325,16 +554,12 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
         const participant = participantSchema.parse(parsed.data);
         await ParticipantAPI.save(undefined, participant);
       }
-      setCreated((current) => [...current, `${selection.kind}-${selection.index}`]);
+      setCreatedIds((current) => [...current, selection.value.id]);
+      setSelectedOfferIds((current) => current.filter((id) => id !== selection.value.id));
       setDirty(false);
       setSelection(undefined);
-      message.success("已保存为草稿");
-      mutate(
-        (key: unknown) =>
-          Array.isArray(key) &&
-          (key[0] === "offers" || key[0] === "participants") &&
-          key[1] === event.id,
-      ).catch(() => message.warning("已创建，列表刷新失败，请手动刷新"));
+      message.success(fields.publishStatus === "published" ? "已创建并发布" : "已保存为草稿");
+      revalidateEventLists().catch(() => message.warning("已创建，列表刷新失败，请手动刷新"));
     } catch (error) {
       message.error(apiErrorMessage(error));
     } finally {
@@ -343,22 +568,109 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
     }
   };
 
+  const creatableOffers = result.offers.filter((offer) => !createdIds.includes(offer.id));
+  const selectedCreatableOffers = creatableOffers.filter((offer) =>
+    selectedOfferIds.includes(offer.id),
+  );
+
+  const batchCreateOffers = async () => {
+    if (!selectedCreatableOffers.length || batchCreating) return;
+    setBatchCreating(true);
+    try {
+      let { total } = await OfferAPI.list({ eventId: event.id, current: 1, pageSize: 1 });
+      const createdNow: string[] = [];
+      for (const offer of selectedCreatableOffers) {
+        const parsed = offerSchema.safeParse(
+          toNullable({
+            eventId: event.id,
+            sortOrder: total,
+            publishStatus: batchPublishStatus,
+            name: offer.name,
+            description: offer.description,
+            price: offer.priceKind === "current" ? offer.price : null,
+            priceNote: offer.priceNote,
+            currency: offer.currency ?? "CNY",
+            availability: offer.availability ?? "upcoming",
+            saleStartAt: offer.saleStartAt,
+            saleEndAt: offer.saleEndAt,
+            admissionDates: [],
+            benefits: [],
+          }),
+        );
+        if (!parsed.success) {
+          message.warning(`票档“${offer.name}”校验未通过，请点击「核对创建」手动处理`);
+          continue;
+        }
+        await OfferAPI.save(undefined, parsed.data);
+        total += 1;
+        createdNow.push(offer.id);
+      }
+      if (createdNow.length) {
+        setCreatedIds((current) => [...current, ...createdNow]);
+        setSelectedOfferIds((current) => current.filter((id) => !createdNow.includes(id)));
+        message.success(
+          `已批量创建 ${createdNow.length} 个票档（${publishStatusLabels[batchPublishStatus]}）`,
+        );
+        await revalidateEventLists();
+      }
+    } catch (error) {
+      message.error(apiErrorMessage(error));
+    } finally {
+      setBatchCreating(false);
+    }
+  };
+
+  const copyCandidateName = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedName(text);
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedName(undefined), 1500);
+      message.success("已复制");
+    } catch {
+      message.error("复制失败");
+    }
+  };
+
+  const unparsedImageCount = images.filter(
+    (img) => !recognizedAssetIds.includes(img.mediaAssetId),
+  ).length;
+
   return (
     <DefaultContainer className="space-y-5">
       {confirmationModal}
-      <Flex justify="space-between" align="center" gap={12}>
+      <Flex justify="space-between" align="center" wrap gap={12}>
         <Typography.Title level={4} className="m-0">
           识别海报
         </Typography.Title>
-        <Button
-          type="text"
-          icon={<IconSettings size={18} />}
-          aria-label="模型设置"
-          title="模型设置"
-          disabled={recognizing}
-          onClick={openSettings}
-        />
+        <Space>
+          {unparsedImageCount > 0 && (
+            <Button
+              type="primary"
+              icon={<IconSparkles size={15} />}
+              disabled={recognizing}
+              onClick={() => {
+                recognizeUnprocessedAll().catch((error: unknown) =>
+                  message.error(apiErrorMessage(error)),
+                );
+              }}
+            >
+              识别全部未识别海报 ({unparsedImageCount})
+            </Button>
+          )}
+          {recognizing && (
+            <Button danger onClick={cancelRecognition}>
+              {batchProgress
+                ? `取消识别 (${batchProgress.current}/${batchProgress.total})`
+                : "取消识别"}
+            </Button>
+          )}
+          <Button icon={<IconSettings size={16} />} disabled={recognizing} onClick={openSettings}>
+            模型设置
+          </Button>
+        </Space>
       </Flex>
+
       <Modal
         title="模型设置"
         open={settingsOpen}
@@ -430,193 +742,415 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
           </Form.Item>
         </Form>
       </Modal>
+
       <div>
-        <Typography.Title level={5}>活动海报</Typography.Title>
+        <Typography.Title level={5} style={{ marginBottom: 12 }}>
+          活动海报 ({images.length})
+        </Typography.Title>
         {images.length ? (
           <Image.PreviewGroup>
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(160px,1fr))]">
-              {images.map((image) => (
-                <div key={image.mediaAssetId} className="min-w-0 space-y-2">
-                  <div className="flex aspect-[3/4] items-center justify-center overflow-hidden rounded-xl bg-slate-100/60">
-                    <Image
-                      src={imageUrl(image.url!)}
-                      alt={image.label}
-                      width="100%"
-                      height="100%"
-                      style={{ objectFit: "contain" }}
-                      rootClassName="h-full w-full"
-                    />
+              {images.map((image) => {
+                const isDone = recognizedAssetIds.includes(image.mediaAssetId);
+                const isRunning = recognizingImage === image.mediaAssetId;
+                return (
+                  <div key={image.mediaAssetId} className="min-w-0 space-y-2">
+                    <div className="relative flex aspect-[3/4] items-center justify-center overflow-hidden rounded-xl bg-slate-100/60">
+                      <Image
+                        src={imageUrl(image.url!)}
+                        alt={image.label}
+                        width="100%"
+                        height="100%"
+                        style={{ objectFit: "contain" }}
+                        rootClassName="h-full w-full"
+                      />
+                      {isDone && (
+                        <Tag
+                          color="green"
+                          style={{
+                            position: "absolute",
+                            top: 8,
+                            right: 8,
+                            marginInlineEnd: 0,
+                          }}
+                        >
+                          已识别
+                        </Tag>
+                      )}
+                    </div>
+                    <Typography.Text ellipsis={{ tooltip: image.label }} className="block">
+                      {image.label}
+                    </Typography.Text>
+                    {isRunning ? (
+                      <Button block danger onClick={cancelRecognition}>
+                        取消识别
+                      </Button>
+                    ) : (
+                      <Button
+                        block
+                        type={isDone ? "default" : "primary"}
+                        icon={<IconPlayerPlay size={14} />}
+                        disabled={recognizing}
+                        onClick={() => {
+                          recognizeOne(image).catch((error: unknown) =>
+                            message.error(apiErrorMessage(error)),
+                          );
+                        }}
+                      >
+                        {isDone ? "重新识别" : "开始识别"}
+                      </Button>
+                    )}
                   </div>
-                  <Typography.Text ellipsis={{ tooltip: image.label }} className="block">
-                    {image.label}
-                  </Typography.Text>
-                  {recognizingImage === image.mediaAssetId ? (
-                    <Button
-                      block
-                      aria-label={`取消识别${image.label}`}
-                      onClick={() => recognitionRef.current?.abort()}
-                    >
-                      取消识别
-                    </Button>
-                  ) : (
-                    <Button
-                      block
-                      type="primary"
-                      disabled={recognizing}
-                      aria-label={`识别${image.label}`}
-                      onClick={() => {
-                        recognize(image).catch((error: unknown) =>
-                          message.error(apiErrorMessage(error)),
-                        );
-                      }}
-                    >
-                      开始识别
-                    </Button>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           </Image.PreviewGroup>
         ) : (
           <Empty description="请先在基础资料中添加详情海报" />
         )}
       </div>
+
       <div>
         <Divider />
-        <Flex justify="space-between" align="center" wrap gap={8}>
+        <Flex justify="space-between" align="center" wrap gap={12}>
           <Typography.Title level={5} className="m-0">
             识别结果
           </Typography.Title>
-          {hasRecognized && (
-            <Button
-              disabled={recognizing || !!opening || !!selection}
-              onClick={() => {
-                setResult({ offers: [], participants: [] });
-                setCreated([]);
-                setHasRecognized(false);
-              }}
-            >
-              清空结果
-            </Button>
-          )}
+          <Space wrap>
+            <Select<PublishStatus>
+              size="small"
+              value={batchPublishStatus}
+              style={{ width: 132 }}
+              options={[
+                { value: "published", label: "默认创建并发布" },
+                { value: "draft", label: "默认存为草稿" },
+              ]}
+              onChange={setBatchPublishStatus}
+            />
+            {hasRecognized && (
+              <Button
+                size="small"
+                disabled={recognizing || !!openingId || !!selection || batchCreating}
+                onClick={() => {
+                  setResult({ offers: [], participants: [] });
+                  setCreatedIds([]);
+                  setRecognizedAssetIds([]);
+                  setSelectedOfferIds([]);
+                  setFocusedId(undefined);
+                  setHasRecognized(false);
+                }}
+              >
+                清空结果
+              </Button>
+            )}
+          </Space>
         </Flex>
-        {hasRecognized && (
-          <Typography.Text type="secondary">多次识别的结果会追加，可能包含重复项。</Typography.Text>
+
+        {allItems.length ? (
+          <div className="mt-4 grid grid-cols-1 items-start gap-4 xl:grid-cols-[380px_minmax(0,1fr)]">
+            <Card
+              size="small"
+              className="xl:sticky xl:top-20"
+              title={focusedItem ? `复核对照：${focusedItem.value.name}` : "复核对照"}
+            >
+              {focusedItem ? (
+                <PosterRegionViewer
+                  src={focusedItem.value.sourceImageUrl}
+                  label={focusedItem.value.sourceImageLabel}
+                  region={focusedItem.value.sourceRegion}
+                  imageWidth={focusedItem.value.sourceImageWidth}
+                  imageHeight={focusedItem.value.sourceImageHeight}
+                  overlays={focusedPosterOverlays}
+                />
+              ) : (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="选择右侧任意条目查看区域"
+                />
+              )}
+            </Card>
+
+            <Flex vertical gap={16} className="min-w-0">
+              <Card
+                size="small"
+                title={
+                  <Flex justify="space-between" align="center" wrap gap={8}>
+                    <Space size={8}>
+                      <span>票务候选</span>
+                      <Typography.Text type="secondary">{result.offers.length} 项</Typography.Text>
+                    </Space>
+                    {creatableOffers.length > 0 && (
+                      <Space size={8} wrap>
+                        <Checkbox
+                          checked={
+                            selectedCreatableOffers.length === creatableOffers.length &&
+                            creatableOffers.length > 0
+                          }
+                          indeterminate={
+                            selectedCreatableOffers.length > 0 &&
+                            selectedCreatableOffers.length < creatableOffers.length
+                          }
+                          onChange={(event) => {
+                            setSelectedOfferIds(
+                              event.target.checked ? creatableOffers.map((item) => item.id) : [],
+                            );
+                          }}
+                        >
+                          全选未创建
+                        </Checkbox>
+                        <Button
+                          size="small"
+                          type="primary"
+                          loading={batchCreating}
+                          disabled={!selectedCreatableOffers.length}
+                          onClick={() => {
+                            batchCreateOffers().catch((error: unknown) =>
+                              message.error(apiErrorMessage(error)),
+                            );
+                          }}
+                        >
+                          批量创建 ({selectedCreatableOffers.length})
+                        </Button>
+                      </Space>
+                    )}
+                  </Flex>
+                }
+              >
+                {result.offers.length ? (
+                  <Flex vertical gap={8}>
+                    {result.offers.map((offer) => {
+                      const isCreated = createdIds.includes(offer.id);
+                      const isFocused = focusedItem?.value.id === offer.id;
+                      const isDuplicate = existingOfferNames.has(offer.name.trim().toLowerCase());
+                      return (
+                        <div
+                          key={offer.id}
+                          onClick={() => setFocusedId(offer.id)}
+                          style={{
+                            padding: "10px 12px",
+                            borderRadius: token.borderRadiusLG,
+                            border: `1px solid ${isFocused ? token.colorPrimary : token.colorBorderSecondary}`,
+                            background: isFocused ? token.colorPrimaryBg : token.colorBgContainer,
+                            cursor: "pointer",
+                            transition: "border-color 0.2s, background-color 0.2s",
+                          }}
+                        >
+                          <Flex justify="space-between" align="start" gap={12} wrap>
+                            <Flex align="start" gap={8} className="min-w-0 flex-1">
+                              {!isCreated && (
+                                <Checkbox
+                                  checked={selectedOfferIds.includes(offer.id)}
+                                  onClick={(event) => event.stopPropagation()}
+                                  onChange={(event) => {
+                                    setSelectedOfferIds((current) =>
+                                      event.target.checked
+                                        ? [...current, offer.id]
+                                        : current.filter((id) => id !== offer.id),
+                                    );
+                                  }}
+                                  style={{ marginTop: 2 }}
+                                />
+                              )}
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <Flex align="center" gap={6} wrap>
+                                  <Typography.Text strong>{offer.name}</Typography.Text>
+                                  <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+                                    {offer.price === null
+                                      ? "价格待确认"
+                                      : `${offer.price}${offer.currency ? ` ${offer.currency}` : ""}`}
+                                  </Tag>
+                                  {offer.price !== null && offer.priceKind !== "current" && (
+                                    <Tag color="orange" style={{ marginInlineEnd: 0 }}>
+                                      价格类型待确认
+                                    </Tag>
+                                  )}
+                                  {isDuplicate && !isCreated && (
+                                    <Tag color="warning" style={{ marginInlineEnd: 0 }}>
+                                      已有同名票档
+                                    </Tag>
+                                  )}
+                                  {offer.sourceRegion && (
+                                    <Tag
+                                      icon={<IconFocus2 size={11} />}
+                                      style={{ marginInlineEnd: 0 }}
+                                    >
+                                      {offer.sourceImageLabel}
+                                    </Tag>
+                                  )}
+                                </Flex>
+                                {(offer.priceNote || offer.description) && (
+                                  <Typography.Text
+                                    type="secondary"
+                                    style={{ display: "block", fontSize: 12 }}
+                                  >
+                                    {[offer.priceNote, offer.description]
+                                      .filter(Boolean)
+                                      .join(" · ")}
+                                  </Typography.Text>
+                                )}
+                              </div>
+                            </Flex>
+                            <Space size={6} onClick={(event) => event.stopPropagation()}>
+                              <Button
+                                size="small"
+                                type={isCreated ? "default" : "primary"}
+                                ghost={!isCreated}
+                                loading={openingId === offer.id}
+                                disabled={isCreated}
+                                onClick={() => {
+                                  openCandidate({ kind: "offer", value: offer }).catch(
+                                    (error: unknown) => message.error(apiErrorMessage(error)),
+                                  );
+                                }}
+                              >
+                                {isCreated ? "已创建" : "核对创建"}
+                              </Button>
+                              {!isCreated && (
+                                <Button
+                                  size="small"
+                                  type="text"
+                                  aria-label={`忽略${offer.name}`}
+                                  icon={<IconX size={14} />}
+                                  onClick={() => removeCandidate("offer", offer.id)}
+                                />
+                              )}
+                            </Space>
+                          </Flex>
+                        </div>
+                      );
+                    })}
+                  </Flex>
+                ) : (
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未识别到票档候选" />
+                )}
+              </Card>
+
+              <Card
+                size="small"
+                title={
+                  <Space size={8}>
+                    <span>参与者候选</span>
+                    <Typography.Text type="secondary">
+                      {result.participants.length} 项
+                    </Typography.Text>
+                  </Space>
+                }
+              >
+                {result.participants.length ? (
+                  <Flex vertical gap={8}>
+                    {result.participants.map((participant) => {
+                      const isCreated = createdIds.includes(participant.id);
+                      const isFocused = focusedItem?.value.id === participant.id;
+                      const isDuplicate = existingParticipantNames.has(
+                        participant.name.trim().toLowerCase(),
+                      );
+                      return (
+                        <div
+                          key={participant.id}
+                          onClick={() => setFocusedId(participant.id)}
+                          style={{
+                            padding: "10px 12px",
+                            borderRadius: token.borderRadiusLG,
+                            border: `1px solid ${isFocused ? token.colorPrimary : token.colorBorderSecondary}`,
+                            background: isFocused ? token.colorPrimaryBg : token.colorBgContainer,
+                            cursor: "pointer",
+                            transition: "border-color 0.2s, background-color 0.2s",
+                          }}
+                        >
+                          <Flex justify="space-between" align="start" gap={12} wrap>
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <Flex align="center" gap={6} wrap>
+                                <Typography.Text strong>{participant.name}</Typography.Text>
+                                <Tag style={{ marginInlineEnd: 0 }}>
+                                  {participant.role
+                                    ? participantRoles[participant.role]
+                                    : "角色待确认"}
+                                </Tag>
+                                {participant.booth && (
+                                  <Tag style={{ marginInlineEnd: 0 }}>摊位 {participant.booth}</Tag>
+                                )}
+                                {isDuplicate && !isCreated && (
+                                  <Tag color="warning" style={{ marginInlineEnd: 0 }}>
+                                    已有同名参加者
+                                  </Tag>
+                                )}
+                                {participant.sourceRegion && (
+                                  <Tag
+                                    icon={<IconFocus2 size={11} />}
+                                    style={{ marginInlineEnd: 0 }}
+                                  >
+                                    {participant.sourceImageLabel}
+                                  </Tag>
+                                )}
+                              </Flex>
+                              {participant.description && (
+                                <Typography.Text
+                                  type="secondary"
+                                  style={{ display: "block", fontSize: 12 }}
+                                >
+                                  {participant.description}
+                                </Typography.Text>
+                              )}
+                            </div>
+                            <Space size={6} onClick={(event) => event.stopPropagation()}>
+                              <Button
+                                size="small"
+                                type={isCreated ? "default" : "primary"}
+                                ghost={!isCreated}
+                                loading={openingId === participant.id}
+                                disabled={isCreated}
+                                onClick={() => {
+                                  openCandidate({ kind: "participant", value: participant }).catch(
+                                    (error: unknown) => message.error(apiErrorMessage(error)),
+                                  );
+                                }}
+                              >
+                                {isCreated ? "已创建" : "核对创建"}
+                              </Button>
+                              {!isCreated && (
+                                <Button
+                                  size="small"
+                                  type="text"
+                                  aria-label={`忽略${participant.name}`}
+                                  icon={<IconX size={14} />}
+                                  onClick={() => removeCandidate("participant", participant.id)}
+                                />
+                              )}
+                            </Space>
+                          </Flex>
+                        </div>
+                      );
+                    })}
+                  </Flex>
+                ) : (
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未识别到参与者候选" />
+                )}
+              </Card>
+            </Flex>
+          </div>
+        ) : (
+          <Empty
+            className="mt-4"
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={hasRecognized ? "没有识别到票档或参与者候选" : "点击上方海报开始识别"}
+          />
         )}
-        <div className="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-          <Card
-            size="small"
-            title={
-              <Flex justify="space-between" align="center" gap={8}>
-                <span>参与者</span>
-                <Typography.Text type="secondary">{result.participants.length} 项</Typography.Text>
-              </Flex>
-            }
-          >
-            {result.participants.length ? (
-              <List
-                dataSource={result.participants}
-                renderItem={(participant, index) => (
-                  <List.Item
-                    actions={[
-                      <Button
-                        key="create"
-                        loading={opening === `participant-${index}`}
-                        disabled={created.includes(`participant-${index}`)}
-                        onClick={() => {
-                          openCandidate({ kind: "participant", index, value: participant }).catch(
-                            (error: unknown) => message.error(apiErrorMessage(error)),
-                          );
-                        }}
-                      >
-                        {created.includes(`participant-${index}`) ? "已创建" : "创建参与者"}
-                      </Button>,
-                    ]}
-                  >
-                    <List.Item.Meta
-                      title={participant.name}
-                      description={
-                        <Space size={4} wrap>
-                          <Tag>
-                            {participant.role ? participantRoles[participant.role] : "角色待确认"}
-                          </Tag>
-                          {participant.booth && (
-                            <Typography.Text>摊位：{participant.booth}</Typography.Text>
-                          )}
-                          {participant.description && (
-                            <Typography.Text>{participant.description}</Typography.Text>
-                          )}
-                        </Space>
-                      }
-                    />
-                  </List.Item>
-                )}
-              />
-            ) : (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={hasRecognized ? "没有识别到参与者" : "识别海报后查看参与者"}
-              />
-            )}
-          </Card>
-          <Card
-            size="small"
-            title={
-              <Flex justify="space-between" align="center" gap={8}>
-                <span>票务</span>
-                <Typography.Text type="secondary">{result.offers.length} 项</Typography.Text>
-              </Flex>
-            }
-          >
-            {result.offers.length ? (
-              <List
-                dataSource={result.offers}
-                renderItem={(offer, index) => (
-                  <List.Item
-                    actions={[
-                      <Button
-                        key="create"
-                        loading={opening === `offer-${index}`}
-                        disabled={created.includes(`offer-${index}`)}
-                        onClick={() => {
-                          openCandidate({ kind: "offer", index, value: offer }).catch(
-                            (error: unknown) => message.error(apiErrorMessage(error)),
-                          );
-                        }}
-                      >
-                        {created.includes(`offer-${index}`) ? "已创建" : "创建票档"}
-                      </Button>,
-                    ]}
-                  >
-                    <List.Item.Meta
-                      title={offer.name}
-                      description={
-                        offer.price === null
-                          ? "价格待确认"
-                          : `${offer.price}${offer.currency ? ` ${offer.currency}` : ""}${offer.priceKind !== "current" ? "（价格类型待确认）" : ""}`
-                      }
-                    />
-                  </List.Item>
-                )}
-              />
-            ) : (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={hasRecognized ? "没有识别到票档" : "识别海报后查看票档"}
-              />
-            )}
-          </Card>
-        </div>
       </div>
-      <Modal
-        title={selection?.kind === "offer" ? "新建票档" : "新建参与者"}
+
+      <Drawer
+        title={
+          selection?.kind === "offer"
+            ? `核对并创建票档：${selection.value.name}`
+            : selection?.kind === "participant"
+              ? `核对并创建参与者：${selection.value.name}`
+              : ""
+        }
         open={!!selection}
-        onCancel={closeCreate}
-        centered
-        width={760}
+        onClose={closeCreate}
+        size={1040}
         destroyOnHidden
         footer={
-          <Space>
+          <Flex justify="flex-end" gap={8}>
             <Button onClick={closeCreate} disabled={saving || mediaBusy}>
               取消
             </Button>
@@ -626,55 +1160,81 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
               disabled={mediaBusy}
               onClick={() => form.submit()}
             >
-              创建
+              确认创建
             </Button>
-          </Space>
+          </Flex>
         }
       >
-        {selection?.kind === "offer" &&
-          selection.value.price !== null &&
-          selection.value.priceKind !== "current" && (
-            <Alert
-              className="mb-4"
-              type="info"
-              showIcon
-              title={`海报价格：${selection.value.price}${selection.value.currency ? ` ${selection.value.currency}` : ""}，请确认价格类型后填写。`}
-            />
-          )}
-        {selection?.kind === "participant" && (
-          <Alert
-            className="mb-4"
-            type="info"
-            showIcon
-            title={
-              <>
-                识别到候选：<Tag>{selection.value.name}</Tag>
-                请选择对应的主体资料或组织，并确认参加角色。
-              </>
-            }
-          />
+        {selection && (
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[380px_minmax(0,1fr)]">
+            <div className="lg:sticky lg:top-0">
+              <PosterRegionViewer
+                src={selection.value.sourceImageUrl}
+                label={selection.value.sourceImageLabel}
+                region={selection.value.sourceRegion}
+                imageWidth={selection.value.sourceImageWidth}
+                imageHeight={selection.value.sourceImageHeight}
+                fullMaxHeight={520}
+              />
+            </div>
+
+            <div className="min-w-0">
+              {selection.kind === "offer" &&
+                selection.value.price !== null &&
+                selection.value.priceKind !== "current" && (
+                  <Alert
+                    className="mb-4"
+                    type="info"
+                    showIcon
+                    title={`海报价格：${selection.value.price}${selection.value.currency ? ` ${selection.value.currency}` : ""}，请对照左侧原图确认价格类型后填写。`}
+                  />
+                )}
+              {selection.kind === "participant" && (
+                <Flex align="center" gap={8} className="mb-4">
+                  <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                    识别候选
+                  </Typography.Text>
+                  <button
+                    type="button"
+                    title="点击复制"
+                    onClick={() => void copyCandidateName(selection.value.name)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-sm font-medium text-slate-800 transition-colors hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-600"
+                  >
+                    <span>{selection.value.name}</span>
+                    {copiedName === selection.value.name ? (
+                      <IconCheck size={14} className="text-emerald-600" />
+                    ) : (
+                      <IconCopy size={14} className="text-slate-400" />
+                    )}
+                  </button>
+                </Flex>
+              )}
+              <Form
+                form={form}
+                layout="vertical"
+                disabled={saving}
+                onValuesChange={() => setDirty(true)}
+                onFinish={(values: Record<string, unknown>) => {
+                  submit(values).catch((error: unknown) => message.error(apiErrorMessage(error)));
+                }}
+                scrollToFirstError
+              >
+                {selection.kind === "offer" ? (
+                  <OfferFields eventId={event.id} showPublishStatus />
+                ) : (
+                  <ParticipantFields
+                    form={form}
+                    showPublishStatus
+                    disabled={saving || mediaBusy}
+                    onBusyChange={onBusyChange}
+                    suggestedName={selection.value.name}
+                  />
+                )}
+              </Form>
+            </div>
+          </div>
         )}
-        <Form
-          form={form}
-          layout="vertical"
-          disabled={saving}
-          onValuesChange={() => setDirty(true)}
-          onFinish={(values: Record<string, unknown>) => {
-            submit(values).catch((error: unknown) => message.error(apiErrorMessage(error)));
-          }}
-          scrollToFirstError
-        >
-          {selection?.kind === "offer" ? (
-            <OfferFields eventId={event.id} />
-          ) : selection?.kind === "participant" ? (
-            <ParticipantFields
-              form={form}
-              disabled={saving || mediaBusy}
-              onBusyChange={onBusyChange}
-            />
-          ) : null}
-        </Form>
-      </Modal>
+      </Drawer>
     </DefaultContainer>
   );
 }

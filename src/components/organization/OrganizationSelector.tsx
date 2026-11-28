@@ -15,6 +15,7 @@ interface OrganizationSelectorProps {
   selectedOptions?: Organization[];
   disabledIds?: string[];
   searchOnly?: boolean;
+  initialSearch?: string;
   antdSelectProps?: SelectProps;
 }
 
@@ -26,10 +27,16 @@ export default function OrganizationSelector({
   selectedOptions,
   disabledIds = [],
   searchOnly = false,
+  initialSearch,
   antdSelectProps,
 }: OrganizationSelectorProps) {
-  const [search, setSearch] = useState("");
-  const [keyword, setKeyword] = useState("");
+  const [search, setSearch] = useState(initialSearch ?? "");
+  const [keyword, setKeyword] = useState(initialSearch?.trim() ?? "");
+  useEffect(() => {
+    const next = initialSearch?.trim() ?? "";
+    setSearch(next);
+    setKeyword(next);
+  }, [initialSearch]);
   const trimmedSearch = search.trim();
   useEffect(() => {
     const timer = setTimeout(() => setKeyword(trimmedSearch), 300);
@@ -76,7 +83,7 @@ export default function OrganizationSelector({
 
   return (
     <Select
-      placeholder="搜索组织"
+      placeholder="搜索展会主办方"
       {...antdSelectProps}
       id={id}
       value={value}
