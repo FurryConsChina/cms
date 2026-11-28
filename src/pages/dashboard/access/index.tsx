@@ -83,8 +83,8 @@ export default function AccessPage() {
           setTab("mine");
         }}
         options={[
-          { value: "organization", label: "组织" },
-          { value: "profile", label: "主体资料" },
+          { value: "organization", label: "展会主办方" },
+          { value: "profile", label: "嘉宾 / 品牌" },
         ]}
       />
       <Tabs
@@ -106,7 +106,7 @@ export default function AccessPage() {
             try {
               await AccessAPI.acceptInvitation(kind, token.trim());
               message.success(
-                `邀请已接受，现在可以在「${kind === "organization" ? "组织" : "主体资料"}」页面管理它`,
+                `邀请已接受，现在可以在「${kind === "organization" ? "展会主办方" : "嘉宾 / 品牌"}」页面管理它`,
               );
               acceptForm.resetFields();
               setParams({});
@@ -123,7 +123,7 @@ export default function AccessPage() {
             className="mb-4"
             title={
               params.get("token")
-                ? `你收到了一个${kind === "organization" ? "组织" : "主体资料"}邀请。确认当前账号是收到邀请的邮箱，然后点击「接受邀请」。`
+                ? `你收到了一个${kind === "organization" ? "展会主办方" : "嘉宾 / 品牌"}邀请。确认当前账号是收到邀请的邮箱，然后点击「接受邀请」。`
                 : "打开邀请链接会自动填写邀请凭证。也可以把凭证粘贴到下面。"
             }
           />

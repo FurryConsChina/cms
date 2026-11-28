@@ -254,7 +254,7 @@ export default function OrganizationPage() {
       <DefaultContainer className="sticky top-0 z-20">
         <Flex justify="space-between" align="center">
           <Title level={3} className="m-0">
-            展商列表
+            展会主办方
           </Title>
 
           {platform && (

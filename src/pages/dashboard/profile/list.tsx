@@ -143,7 +143,7 @@ export default function ProfilePage() {
       <DefaultContainer className="sticky top-0 z-20">
         <Flex justify="space-between" align="center" wrap gap={12}>
           <Typography.Title level={3} className="m-0">
-            主体资料
+            嘉宾 / 品牌
           </Typography.Title>
           <Space wrap>
             <Button icon={<IconRefresh size={16} stroke={1.5} />} onClick={() => mutate()}>
@@ -154,7 +154,7 @@ export default function ProfilePage() {
               icon={<IconCirclePlus size={16} stroke={1.5} />}
               onClick={() => navigate(`/dashboard/profile/create${location.search}`)}
             >
-              新建主体资料
+              新建嘉宾 / 品牌
             </Button>
           </Space>
         </Flex>

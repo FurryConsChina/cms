@@ -25,14 +25,14 @@ export const navigation: NavGroup[] = [
   {
     label: "内容管理",
     items: [
-      { path: "/dashboard/organization", label: "展商", icon: IconBuildingCommunity },
+      { path: "/dashboard/organization", label: "展会主办方", icon: IconBuildingCommunity },
       { path: "/dashboard/event", label: "活动", icon: IconCalendarEvent },
       { path: "/dashboard/region", label: "地区", icon: IconWorld, platform: true },
       { path: "/dashboard/place", label: "地点", icon: IconMapPin },
       { path: "/dashboard/feature", label: "活动标签", icon: IconTags, platform: true },
       {
         path: "/dashboard/profile",
-        label: "主体信息",
+        label: "嘉宾 / 品牌",
         icon: IconUserCircle,
         roles: [UserRole.Admin],
       },
