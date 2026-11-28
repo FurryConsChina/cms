@@ -542,6 +542,30 @@ export default function EventPage() {
       ...getColumnSearchProps("placeAddress", "请输入地点地址"),
     },
     {
+      title: "创建时间",
+      key: "createdAt",
+      render: (_, record) =>
+        record.createdAt ? (
+          <Tooltip title={dayjs(record.createdAt).format("YYYY/MM/DD HH:mm:ss")}>
+            <span>{dayjs(record.createdAt).format("YYYY/MM/DD HH:mm")}</span>
+          </Tooltip>
+        ) : (
+          "—"
+        ),
+    },
+    {
+      title: "更新时间",
+      key: "updatedAt",
+      render: (_, record) =>
+        record.updatedAt ? (
+          <Tooltip title={dayjs(record.updatedAt).format("YYYY/MM/DD HH:mm:ss")}>
+            <span>{dayjs(record.updatedAt).format("YYYY/MM/DD HH:mm")}</span>
+          </Tooltip>
+        ) : (
+          "—"
+        ),
+    },
+    {
       title: "操作",
       key: "action",
       fixed: "right",
