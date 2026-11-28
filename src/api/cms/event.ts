@@ -6,6 +6,7 @@ import {
   EventTicketChannelType,
   EventType,
   type EditableEvent,
+  type EventCompletenessField,
 } from "@/types/event";
 import type { List, PageQuery } from "@/types/request";
 import z from "zod";
@@ -86,6 +87,10 @@ export interface EventListQuery extends PageQuery {
   regionName?: string;
   placeName?: string;
   placeAddress?: string;
+  completenessMin?: number;
+  completenessMax?: number;
+  missingFields?: EventCompletenessField[];
+  orderByCompleteness?: "asc" | "desc";
 }
 
 export class EventAPI {
