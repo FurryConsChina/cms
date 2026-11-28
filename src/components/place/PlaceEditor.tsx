@@ -336,9 +336,7 @@ export default function PlaceEditor({
                     .map((category) => category.trim())
                     .filter(Boolean)
                     .pop() ?? null,
-                regionId:
-                  location.matchedRegion?.id ??
-                  (search.kind === "coordinates" ? (existingRegionId ?? null) : null),
+                regionId: location.matchedRegion?.id ?? existingRegionId ?? null,
                 timezone:
                   location.matchedRegion?.timezone ??
                   (form.getFieldValue("timezone") as string | null | undefined),
@@ -349,7 +347,7 @@ export default function PlaceEditor({
               setDirty(true);
               setRegionNeedsSelection(!location.matchedRegion);
               setSearch(undefined);
-              if (search.kind === "coordinates" && !location.matchedRegion && existingRegionId) {
+              if (!location.matchedRegion && existingRegionId) {
                 message.warning("已填入地点信息，请确认所属地区");
               } else {
                 message.success("已填入地点信息，请确认后保存");
