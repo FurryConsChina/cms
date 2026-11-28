@@ -31,7 +31,7 @@ import {
   theme,
 } from "antd";
 import useSWR, { useSWRConfig } from "swr";
-import { OfferAPI, offerSchema } from "@/api/cms/offer";
+import { BenefitAPI, OfferAPI, offerSchema } from "@/api/cms/offer";
 import { ParticipantAPI, participantSchema } from "@/api/cms/participant";
 import DefaultContainer from "@/components/layout/Container";
 import useMediaBusy from "@/components/media/useMediaBusy";
@@ -39,7 +39,7 @@ import { publishStatusLabels } from "@/consts/publishStatus";
 import useUnsavedChangesGuard from "@/hooks/useUnsavedChangesGuard";
 import type { EventItem } from "@/types/event";
 import type { MediaBinding } from "@/types/media";
-import type { Offer, Participant } from "@/types/participant";
+import type { Benefit, Offer, Participant } from "@/types/participant";
 import type { PublishStatus } from "@/types/publishStatus";
 import type { List } from "@/types/request";
 import { apiErrorMessage } from "@/utils/apiError";
@@ -55,8 +55,17 @@ import {
   type LocalModelSettings,
   type PosterRecognitionResult,
   type RecognizedOffer,
+  type RecognizedOfferBenefit,
   type RecognizedParticipant,
 } from "./posterRecognition";
+
+const normalizeBenefitName = (name: string) => name.trim().toLowerCase();
+
+const formatRecognizedBenefit = (benefit: RecognizedOfferBenefit) => {
+  const qty = benefit.quantity && benefit.quantity > 1 ? ` ×${benefit.quantity}` : "";
+  const note = benefit.note ? `（${benefit.note}）` : "";
+  return `${benefit.name}${qty}${note}`;
+};
 
 const settingsKey = "poster-recognition-model";
 const recognitionTimeoutMs = 5 * 60 * 1000;
@@ -87,7 +96,12 @@ function loadSessionState(eventId: string): PersistedRecognitionState {
     const parsed = JSON.parse(raw) as Partial<PersistedRecognitionState>;
     return {
       result: {
-        offers: Array.isArray(parsed.result?.offers) ? parsed.result.offers : [],
+        offers: Array.isArray(parsed.result?.offers)
+          ? parsed.result.offers.map((offer) => ({
+              ...offer,
+              benefits: Array.isArray(offer.benefits) ? offer.benefits : [],
+            }))
+          : [],
         participants: Array.isArray(parsed.result?.participants) ? parsed.result.participants : [],
       },
       createdIds: Array.isArray(parsed.createdIds) ? parsed.createdIds : [],
@@ -164,10 +178,14 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
   );
   const [hasRecognized, setHasRecognized] = useState<boolean>(initialPersisted.hasRecognized);
 
-  // 加载现有票档与参加者，用于在识别结果中标出潜在重复项。
+  // 加载现有票档、权益与参加者，用于在识别结果中标出潜在重复项并自动匹配权益。
   const { data: existingOffers } = useSWR<List<Offer>, Error>(
     ["recognition-existing-offers", event.id],
     () => OfferAPI.list({ eventId: event.id, current: 1, pageSize: 100 }),
+  );
+  const { data: existingBenefits } = useSWR<List<Benefit>, Error>(
+    ["recognition-existing-benefits", event.id],
+    () => BenefitAPI.list({ eventId: event.id, current: 1, pageSize: 100 }),
   );
   const { data: existingParticipants } = useSWR<List<Participant>, Error>(
     ["recognition-existing-participants", event.id],
@@ -178,6 +196,14 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
     () => new Set((existingOffers?.records ?? []).map((item) => item.name.trim().toLowerCase())),
     [existingOffers],
   );
+  const existingBenefitByName = useMemo(() => {
+    const map = new Map<string, Benefit>();
+    for (const item of existingBenefits?.records ?? []) {
+      const key = normalizeBenefitName(item.name);
+      if (key && !map.has(key)) map.set(key, item);
+    }
+    return map;
+  }, [existingBenefits]);
   const existingParticipantNames = useMemo(
     () =>
       new Set(
@@ -191,6 +217,7 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
   const [selectedOfferIds, setSelectedOfferIds] = useState<string[]>([]);
   const [batchPublishStatus, setBatchPublishStatus] = useState<PublishStatus>("published");
   const [batchCreating, setBatchCreating] = useState(false);
+  const [creatingOfferBenefits, setCreatingOfferBenefits] = useState(false);
 
   const [focusedId, setFocusedId] = useState<string>();
   const [recognizingImage, setRecognizingImage] = useState<string>();
@@ -438,9 +465,13 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
         [
           "offers",
           "offer-total",
+          "benefits",
+          "benefit-total",
+          "offer-benefit-options",
           "participants",
           "event-tab-summary",
           "recognition-existing-offers",
+          "recognition-existing-benefits",
           "recognition-existing-participants",
         ].includes(String(key[0])) &&
         key[1] === event.id,
@@ -456,6 +487,20 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
         next.kind === "offer"
           ? await OfferAPI.list({ eventId: event.id, current: 1, pageSize: 1 })
           : await ParticipantAPI.list({ eventId: event.id, current: 1, pageSize: 1 });
+      const matchedBenefits =
+        next.kind === "offer"
+          ? next.value.benefits.flatMap((benefit) => {
+              const found = existingBenefitByName.get(normalizeBenefitName(benefit.name));
+              if (!found) return [];
+              return [
+                {
+                  benefitId: found.id,
+                  quantity: benefit.quantity ?? 1,
+                  note: benefit.note ?? undefined,
+                },
+              ];
+            })
+          : [];
       form.resetFields();
       const values =
         next.kind === "offer"
@@ -472,7 +517,7 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
               saleStartAt: next.value.saleStartAt,
               saleEndAt: next.value.saleEndAt,
               admissionDates: [],
-              benefits: [],
+              benefits: matchedBenefits,
             }
           : {
               eventId: event.id,
@@ -578,8 +623,53 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
     setBatchCreating(true);
     try {
       let { total } = await OfferAPI.list({ eventId: event.id, current: 1, pageSize: 1 });
+      const existingBenefitList = await BenefitAPI.list({
+        eventId: event.id,
+        current: 1,
+        pageSize: 100,
+      });
+      const benefitByName = new Map<string, Benefit>();
+      for (const benefit of existingBenefitList.records) {
+        const key = normalizeBenefitName(benefit.name);
+        if (key && !benefitByName.has(key)) benefitByName.set(key, benefit);
+      }
+      let nextBenefitOrder = existingBenefitList.total;
+      let createdBenefitCount = 0;
+
       const createdNow: string[] = [];
       for (const offer of selectedCreatableOffers) {
+        const linkedBenefits: {
+          benefitId: string;
+          quantity?: number | null;
+          note?: string | null;
+        }[] = [];
+        const seenBenefitIds = new Set<string>();
+        for (const recognized of offer.benefits) {
+          const key = normalizeBenefitName(recognized.name);
+          if (!key) continue;
+          let target = benefitByName.get(key);
+          if (!target) {
+            target = await BenefitAPI.save(undefined, {
+              eventId: event.id,
+              publishStatus: batchPublishStatus,
+              name: recognized.name.trim(),
+              description: null,
+              category: recognized.category ?? null,
+              sortOrder: nextBenefitOrder,
+            });
+            nextBenefitOrder += 1;
+            createdBenefitCount += 1;
+            benefitByName.set(key, target);
+          }
+          if (seenBenefitIds.has(target.id)) continue;
+          seenBenefitIds.add(target.id);
+          linkedBenefits.push({
+            benefitId: target.id,
+            quantity: recognized.quantity ?? 1,
+            note: recognized.note ?? null,
+          });
+        }
+
         const parsed = offerSchema.safeParse(
           toNullable({
             eventId: event.id,
@@ -594,7 +684,7 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
             saleStartAt: offer.saleStartAt,
             saleEndAt: offer.saleEndAt,
             admissionDates: [],
-            benefits: [],
+            benefits: linkedBenefits,
           }),
         );
         if (!parsed.success) {
@@ -608,8 +698,9 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
       if (createdNow.length) {
         setCreatedIds((current) => [...current, ...createdNow]);
         setSelectedOfferIds((current) => current.filter((id) => !createdNow.includes(id)));
+        const benefitSuffix = createdBenefitCount ? `，并新建 ${createdBenefitCount} 项权益` : "";
         message.success(
-          `已批量创建 ${createdNow.length} 个票档（${publishStatusLabels[batchPublishStatus]}）`,
+          `已批量创建 ${createdNow.length} 个票档（${publishStatusLabels[batchPublishStatus]}${benefitSuffix}）`,
         );
         await revalidateEventLists();
       }
@@ -617,6 +708,73 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
       message.error(apiErrorMessage(error));
     } finally {
       setBatchCreating(false);
+    }
+  };
+
+  const createMissingBenefitsForSelection = async () => {
+    if (!selection || selection.kind !== "offer" || creatingOfferBenefits) return;
+    const recognizedBenefits = selection.value.benefits;
+    if (!recognizedBenefits.length) return;
+    setCreatingOfferBenefits(true);
+    try {
+      const existingList = await BenefitAPI.list({ eventId: event.id, current: 1, pageSize: 100 });
+      const benefitByName = new Map<string, Benefit>();
+      for (const benefit of existingList.records) {
+        const key = normalizeBenefitName(benefit.name);
+        if (key && !benefitByName.has(key)) benefitByName.set(key, benefit);
+      }
+      let nextOrder = existingList.total;
+      const currentLinks =
+        (form.getFieldValue("benefits") as
+          | { benefitId?: string; quantity?: number | null; note?: string | null }[]
+          | undefined) ?? [];
+      const linkedIds = new Set(
+        currentLinks.map((item) => item?.benefitId).filter((id): id is string => Boolean(id)),
+      );
+      const addedLinks: { benefitId: string; quantity?: number | null; note?: string | null }[] =
+        [];
+      let createdCount = 0;
+
+      for (const recognized of recognizedBenefits) {
+        const key = normalizeBenefitName(recognized.name);
+        if (!key) continue;
+        let target = benefitByName.get(key);
+        if (!target) {
+          target = await BenefitAPI.save(undefined, {
+            eventId: event.id,
+            publishStatus: batchPublishStatus,
+            name: recognized.name.trim(),
+            description: null,
+            category: recognized.category ?? null,
+            sortOrder: nextOrder,
+          });
+          nextOrder += 1;
+          createdCount += 1;
+          benefitByName.set(key, target);
+        }
+        if (linkedIds.has(target.id)) continue;
+        linkedIds.add(target.id);
+        addedLinks.push({
+          benefitId: target.id,
+          quantity: recognized.quantity ?? 1,
+          note: recognized.note ?? undefined,
+        });
+      }
+
+      if (addedLinks.length) {
+        form.setFieldValue("benefits", [...currentLinks, ...addedLinks]);
+        setDirty(true);
+      }
+      await revalidateEventLists();
+      message.success(
+        createdCount
+          ? `已新建 ${createdCount} 项权益并关联 ${addedLinks.length} 项到当前票档`
+          : `已关联 ${addedLinks.length} 项已有权益到当前票档`,
+      );
+    } catch (error) {
+      message.error(apiErrorMessage(error));
+    } finally {
+      setCreatingOfferBenefits(false);
     }
   };
 
@@ -988,6 +1146,22 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
                                       .join(" · ")}
                                   </Typography.Text>
                                 )}
+                                {offer.benefits.length > 0 && (
+                                  <Flex align="center" gap={4} wrap style={{ marginTop: 4 }}>
+                                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                                      含权益：
+                                    </Typography.Text>
+                                    {offer.benefits.map((benefit) => (
+                                      <Tag
+                                        key={benefit.name}
+                                        color="geekblue"
+                                        style={{ marginInlineEnd: 0, fontSize: 11 }}
+                                      >
+                                        {formatRecognizedBenefit(benefit)}
+                                      </Tag>
+                                    ))}
+                                  </Flex>
+                                )}
                               </div>
                             </Flex>
                             <Space size={6} onClick={(event) => event.stopPropagation()}>
@@ -1189,6 +1363,41 @@ export default function PosterRecognitionPanel({ event }: { event: EventItem }) 
                     title={`海报价格：${selection.value.price}${selection.value.currency ? ` ${selection.value.currency}` : ""}，请对照左侧原图确认价格类型后填写。`}
                   />
                 )}
+              {selection.kind === "offer" && selection.value.benefits.length > 0 && (
+                <Alert
+                  className="mb-4"
+                  type="info"
+                  showIcon
+                  title={`识别到 ${selection.value.benefits.length} 项票档权益`}
+                  description={
+                    <Flex vertical gap={8}>
+                      <Flex gap={4} wrap>
+                        {selection.value.benefits.map((benefit) => (
+                          <Tag key={benefit.name} style={{ marginInlineEnd: 0 }}>
+                            {formatRecognizedBenefit(benefit)}
+                          </Tag>
+                        ))}
+                      </Flex>
+                      <div>
+                        <Button
+                          size="small"
+                          type="primary"
+                          ghost
+                          loading={creatingOfferBenefits}
+                          disabled={saving}
+                          onClick={() => {
+                            createMissingBenefitsForSelection().catch((error: unknown) =>
+                              message.error(apiErrorMessage(error)),
+                            );
+                          }}
+                        >
+                          一键补建并关联到当前票档
+                        </Button>
+                      </div>
+                    </Flex>
+                  }
+                />
+              )}
               {selection.kind === "participant" && (
                 <Flex align="center" gap={8} className="mb-4">
                   <Typography.Text type="secondary" style={{ fontSize: 13 }}>
