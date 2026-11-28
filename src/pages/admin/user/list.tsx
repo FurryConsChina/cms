@@ -6,7 +6,7 @@ import {
   Button,
   Dropdown,
   Flex,
-  Input,
+  Modal,
   Select,
   Space,
   Table,
@@ -24,10 +24,12 @@ import {
   IconLogout,
   IconMenu,
   IconRefresh,
+  IconUserCog,
 } from "@tabler/icons-react";
 import dayjs from "dayjs";
 import { AdminApplicationApi } from "@/api/cms/admin/application";
 import { AdminUserApi } from "@/api/cms/admin/user";
+import TableFilterDropdown from "@/components/common/TableFilterDropdown";
 import DefaultContainer from "@/components/layout/Container";
 import useAuthStore from "@/stores/auth";
 import { UserRole, UserRoleText, type AdminUser, type UserStatusFilter } from "@/types/user";
@@ -41,10 +43,21 @@ const roleOptions = Object.values(UserRole).map((role) => ({
   label: UserRoleText[role],
 }));
 
+const roleTagColor: Record<UserRole, string> = {
+  [UserRole.Admin]: "purple",
+  [UserRole.Editor]: "blue",
+  [UserRole.User]: "default",
+};
+
 const statusOptions: { value: UserStatusFilter; label: string }[] = [
   { value: "active", label: "已启用" },
+  { value: "pending_approval", label: "待审批" },
+  { value: "pending_verification", label: "待验证邮箱" },
   { value: "disabled", label: "已禁用" },
 ];
+
+const isPendingApproval = (user: AdminUser) =>
+  !user.disabledAt && !!user.emailVerifiedAt && !user.approvedAt;
 
 export default function AdminUsersPage() {
   const { message, modal } = App.useApp();
@@ -54,12 +67,13 @@ export default function AdminUsersPage() {
 
   const [current, setCurrent] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState<string | undefined>();
   const [role, setRole] = useState<UserRole | undefined>();
   const [status, setStatus] = useState<UserStatusFilter | undefined>();
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [roleEditingUser, setRoleEditingUser] = useState<AdminUser | null>(null);
+  const [nextRole, setNextRole] = useState<UserRole>(UserRole.User);
 
   const { data, isPending, isFetching, refetch } = useQuery({
     queryKey: ["admin-user-list", current, pageSize, search ?? "", role ?? "", status ?? ""],
@@ -75,14 +89,40 @@ export default function AdminUsersPage() {
   });
 
   const selectedIncludesSelf = !!currentUserId && selectedRowKeys.includes(currentUserId);
+  const selectedPendingApprovalIds = (data?.records ?? [])
+    .filter((user) => selectedRowKeys.includes(user.id) && isPendingApproval(user))
+    .map((user) => user.id);
 
   const resetFilters = () => {
-    setSearchInput("");
     setSearch(undefined);
     setRole(undefined);
     setStatus(undefined);
     setCurrent(1);
     setSelectedRowKeys([]);
+  };
+
+  const handleApprove = (userIds: string[]) => {
+    if (!userIds.length) return;
+    const isBatch = userIds.length > 1;
+    modal.confirm({
+      title: isBatch ? `确认审批通过选中的 ${userIds.length} 名用户吗？` : "确认审批通过该用户吗？",
+      content: "审批通过后，目标用户将可以正常登录并使用开发者功能。",
+      okText: "确认通过",
+      cancelText: "取消",
+      onOk: async () => {
+        setBusy(true);
+        try {
+          const result = await AdminUserApi.batchApprove({ userIds });
+          message.success(`已审批通过 ${result.approvedCount} 名用户`);
+          setSelectedRowKeys((prev) => prev.filter((id) => !userIds.includes(id)));
+          await refetch();
+        } catch (error) {
+          message.error(apiErrorMessage(error));
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
   };
 
   const handleUpdateStatus = (userIds: string[], disabled: boolean) => {
@@ -173,26 +213,19 @@ export default function AdminUsersPage() {
     });
   };
 
-  const handleUpdateRole = (record: AdminUser, nextRole: UserRole) => {
-    if ((record.role as UserRole) === nextRole) return;
-    modal.confirm({
-      title: "确认修改用户角色吗？",
-      content: `将用户「${record.name}」的角色从「${UserRoleText[record.role as UserRole] ?? record.role}」修改为「${UserRoleText[nextRole]}」。`,
-      okText: "确认修改",
-      cancelText: "取消",
-      onOk: async () => {
-        setBusy(true);
-        try {
-          await AdminUserApi.updateRole(record.id, { role: nextRole });
-          message.success("用户角色已更新");
-          await refetch();
-        } catch (error) {
-          message.error(apiErrorMessage(error));
-        } finally {
-          setBusy(false);
-        }
-      },
-    });
+  const handleSubmitRole = async () => {
+    if (!roleEditingUser || (roleEditingUser.role as UserRole) === nextRole) return;
+    setBusy(true);
+    try {
+      await AdminUserApi.updateRole(roleEditingUser.id, { role: nextRole });
+      message.success("用户角色已更新");
+      setRoleEditingUser(null);
+      await refetch();
+    } catch (error) {
+      message.error(apiErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const columns: ColumnsType<AdminUser> = [
@@ -200,6 +233,10 @@ export default function AdminUsersPage() {
       title: "用户名",
       dataIndex: "name",
       key: "name",
+      filteredValue: search ? [search] : null,
+      filterDropdown: (props) => (
+        <TableFilterDropdown {...props} placeholder="搜索用户名或邮箱" confirmText="搜索" />
+      ),
       render: (_, record) => (
         <Space size={6}>
           <Text strong>{record.name}</Text>
@@ -217,35 +254,51 @@ export default function AdminUsersPage() {
       title: "角色",
       dataIndex: "role",
       key: "role",
-      width: 150,
-      render: (_, record) => {
-        const isSelf = record.id === currentUserId;
-        const select = (
-          <Select
-            size="small"
-            value={record.role as UserRole}
-            options={roleOptions}
-            disabled={isSelf || busy}
-            style={{ width: 112 }}
-            onChange={(value) => handleUpdateRole(record, value)}
-          />
+      width: 110,
+      filters: roleOptions.map(({ value, label }) => ({ text: label, value })),
+      filterMultiple: false,
+      filteredValue: role ? [role] : null,
+      render: (value: string) => {
+        const userRole = value as UserRole;
+        return (
+          <Tag color={roleTagColor[userRole] ?? "default"}>{UserRoleText[userRole] ?? value}</Tag>
         );
-        return isSelf ? <Tooltip title="不能修改当前登录账号的角色">{select}</Tooltip> : select;
       },
     },
     {
       title: "状态",
       dataIndex: "disabledAt",
-      key: "disabledAt",
+      key: "status",
       width: 120,
-      render: (_, record) =>
-        record.disabledAt ? (
-          <Tooltip title={`禁用时间：${dayjs(record.disabledAt).format("YYYY/MM/DD HH:mm:ss")}`}>
-            <Tag color="red">已禁用</Tag>
+      filters: statusOptions.map(({ value, label }) => ({ text: label, value })),
+      filterMultiple: false,
+      filteredValue: status ? [status] : null,
+      render: (_, record) => {
+        if (record.disabledAt) {
+          return (
+            <Tooltip title={`禁用时间：${dayjs(record.disabledAt).format("YYYY/MM/DD HH:mm:ss")}`}>
+              <Tag color="red">已禁用</Tag>
+            </Tooltip>
+          );
+        }
+        if (!record.emailVerifiedAt) {
+          return <Tag color="default">待验证邮箱</Tag>;
+        }
+        if (!record.approvedAt) {
+          return (
+            <Tooltip
+              title={`邮箱验证时间：${dayjs(record.emailVerifiedAt).format("YYYY/MM/DD HH:mm:ss")}`}
+            >
+              <Tag color="orange">待审批</Tag>
+            </Tooltip>
+          );
+        }
+        return (
+          <Tooltip title={`审批时间：${dayjs(record.approvedAt).format("YYYY/MM/DD HH:mm:ss")}`}>
+            <Tag color="green">已启用</Tag>
           </Tooltip>
-        ) : (
-          <Tag color="green">已启用</Tag>
-        ),
+        );
+      },
     },
     {
       title: "创建时间",
@@ -268,7 +321,30 @@ export default function AdminUsersPage() {
       render: (_, record) => {
         const isSelf = record.id === currentUserId;
         const isDisabled = !!record.disabledAt;
+        const pendingApproval = isPendingApproval(record);
         const menuItems: MenuProps["items"] = [
+          {
+            key: "change-role",
+            icon: <IconUserCog size={14} />,
+            label: "修改角色",
+            disabled: isSelf,
+            onClick: () => {
+              setRoleEditingUser(record);
+              setNextRole(record.role as UserRole);
+            },
+          },
+          ...(pendingApproval
+            ? [
+                {
+                  key: "disable",
+                  icon: <IconBan size={14} />,
+                  label: "禁用",
+                  danger: true,
+                  disabled: isSelf,
+                  onClick: () => handleUpdateStatus([record.id], true),
+                },
+              ]
+            : []),
           {
             key: "revoke-sessions",
             icon: <IconLogout size={14} />,
@@ -289,7 +365,17 @@ export default function AdminUsersPage() {
           },
         ];
 
-        const statusBtn = isDisabled ? (
+        const primaryBtn = pendingApproval ? (
+          <Button
+            size="small"
+            type="primary"
+            disabled={busy}
+            icon={<IconCheck size={14} />}
+            onClick={() => handleApprove([record.id])}
+          >
+            审批通过
+          </Button>
+        ) : isDisabled ? (
           <Button
             size="small"
             type="primary"
@@ -314,10 +400,10 @@ export default function AdminUsersPage() {
 
         return (
           <Space size="small">
-            {isSelf && !isDisabled ? (
-              <Tooltip title="不能禁用当前登录账号">{statusBtn}</Tooltip>
+            {isSelf && !isDisabled && !pendingApproval ? (
+              <Tooltip title="不能禁用当前登录账号">{primaryBtn}</Tooltip>
             ) : (
-              statusBtn
+              primaryBtn
             )}
             <Dropdown menu={{ items: menuItems }} trigger={["click"]}>
               <Button size="small" icon={<IconMenu size={14} />} disabled={busy} />
@@ -338,67 +424,20 @@ export default function AdminUsersPage() {
             用户管理
           </Title>
 
-          <Button
-            icon={<IconRefresh size={16} stroke={1.5} />}
-            loading={isFetching}
-            onClick={() => void refetch()}
-          >
-            刷新
-          </Button>
+          <Space>
+            {hasFilters && <Button onClick={resetFilters}>重置筛选</Button>}
+            <Button
+              icon={<IconRefresh size={16} stroke={1.5} />}
+              loading={isFetching}
+              onClick={() => void refetch()}
+            >
+              刷新
+            </Button>
+          </Space>
         </Flex>
       </DefaultContainer>
 
       <div className="shadow-sm mt-4 p-4 rounded-xl bg-white space-y-4">
-        <Flex justify="space-between" align="center" wrap gap={12}>
-          <Space wrap>
-            <Input.Search
-              allowClear
-              placeholder="搜索用户名或邮箱"
-              value={searchInput}
-              onChange={(e) => {
-                const value = e.target.value;
-                setSearchInput(value);
-                if (!value) {
-                  setSearch(undefined);
-                  setCurrent(1);
-                  setSelectedRowKeys([]);
-                }
-              }}
-              onSearch={(value) => {
-                setSearch(value.trim() || undefined);
-                setCurrent(1);
-                setSelectedRowKeys([]);
-              }}
-              style={{ width: 240 }}
-            />
-            <Select
-              allowClear
-              placeholder="按角色筛选"
-              value={role}
-              options={roleOptions}
-              style={{ width: 140 }}
-              onChange={(value) => {
-                setRole(value);
-                setCurrent(1);
-                setSelectedRowKeys([]);
-              }}
-            />
-            <Select
-              allowClear
-              placeholder="按状态筛选"
-              value={status}
-              options={statusOptions}
-              style={{ width: 140 }}
-              onChange={(value) => {
-                setStatus(value);
-                setCurrent(1);
-                setSelectedRowKeys([]);
-              }}
-            />
-            {hasFilters && <Button onClick={resetFilters}>重置筛选</Button>}
-          </Space>
-        </Flex>
-
         {selectedRowKeys.length > 0 && (
           <Flex
             justify="space-between"
@@ -414,6 +453,23 @@ export default function AdminUsersPage() {
               </Button>
             </Space>
             <Space wrap>
+              {selectedPendingApprovalIds.length > 0 ? (
+                <Button
+                  size="small"
+                  type="primary"
+                  disabled={busy}
+                  icon={<IconCheck size={14} />}
+                  onClick={() => handleApprove(selectedPendingApprovalIds)}
+                >
+                  批量审批 ({selectedPendingApprovalIds.length})
+                </Button>
+              ) : (
+                <Tooltip title="所选用户中没有待审批账号">
+                  <Button size="small" type="primary" disabled icon={<IconCheck size={14} />}>
+                    批量审批
+                  </Button>
+                </Tooltip>
+              )}
               <Button
                 size="small"
                 type="primary"
@@ -466,6 +522,14 @@ export default function AdminUsersPage() {
           columns={columns}
           loading={isPending}
           dataSource={data?.records ?? []}
+          onChange={(_pagination, values, _sorter, extra) => {
+            if (extra.action !== "filter") return;
+            setSearch((values.name?.[0] as string | undefined)?.trim() || undefined);
+            setRole((values.role?.[0] as UserRole | undefined) || undefined);
+            setStatus((values.status?.[0] as UserStatusFilter | undefined) || undefined);
+            setCurrent(1);
+            setSelectedRowKeys([]);
+          }}
           rowSelection={{
             selectedRowKeys,
             onChange: (keys) => setSelectedRowKeys(keys as string[]),
@@ -486,6 +550,48 @@ export default function AdminUsersPage() {
           scroll={{ x: "max-content" }}
         />
       </div>
+
+      <Modal
+        open={!!roleEditingUser}
+        title="修改用户角色"
+        okText="确认修改"
+        cancelText="取消"
+        confirmLoading={busy}
+        okButtonProps={{
+          disabled: !roleEditingUser || (roleEditingUser.role as UserRole) === nextRole,
+        }}
+        onCancel={() => {
+          if (!busy) setRoleEditingUser(null);
+        }}
+        onOk={() => void handleSubmitRole()}
+        destroyOnHidden
+      >
+        {roleEditingUser && (
+          <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
+            <div>
+              <Text type="secondary">目标用户：</Text>
+              <Text strong>{roleEditingUser.name}</Text>
+              <Text type="secondary">（{roleEditingUser.email}）</Text>
+            </div>
+            <div>
+              <Text type="secondary">当前角色：</Text>
+              <Tag color={roleTagColor[roleEditingUser.role as UserRole] ?? "default"}>
+                {UserRoleText[roleEditingUser.role as UserRole] ?? roleEditingUser.role}
+              </Tag>
+            </div>
+            <Flex align="center" gap={8}>
+              <Text>新角色：</Text>
+              <Select
+                value={nextRole}
+                options={roleOptions}
+                disabled={busy}
+                style={{ width: 160 }}
+                onChange={setNextRole}
+              />
+            </Flex>
+          </Space>
+        )}
+      </Modal>
     </>
   );
 }

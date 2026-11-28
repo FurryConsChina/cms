@@ -124,6 +124,7 @@ const router = createBrowserRouter([
     ],
   },
   { path: "auth/reset-password", lazy: page(() => import("@/pages/auth/reset")) },
+  { path: "auth/verify-email", lazy: page(() => import("@/pages/auth/verifyEmail")) },
   {
     path: "auth",
     loader: () => {

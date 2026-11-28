@@ -65,7 +65,8 @@ export class ProfileAPI {
   }
 
   static async update(id: string, data: ProfileInput) {
-    return (await Axios.patch<Profile>(`/cms/profile/${id}`, data)).data;
+    const { slug: _slug, ...payload } = data;
+    return (await Axios.patch<Profile>(`/cms/profile/${id}`, payload)).data;
   }
 
   static async delete(id: string) {
