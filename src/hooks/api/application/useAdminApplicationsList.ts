@@ -1,16 +1,37 @@
 import { useQuery } from "@tanstack/react-query";
-import { AdminApplicationApi } from "@/api/cms/admin/application";
+import { AdminApplicationApi, type AdminApplicationListQuery } from "@/api/cms/admin/application";
 import useAuthStore from "@/stores/auth";
-import type { PageQuery } from "@/types/request";
 import { isAdmin } from "@/utils/permissions";
 
-export function useAdminApplicationsList({ current, pageSize }: PageQuery) {
-  const userId = useAuthStore((state) => state.user?.id);
+export function useAdminApplicationsList({
+  current,
+  pageSize,
+  search,
+  userId: filterUserId,
+  status,
+}: AdminApplicationListQuery) {
+  const currentUserId = useAuthStore((state) => state.user?.id);
   const admin = useAuthStore((state) => isAdmin(state.user?.role));
 
   return useQuery({
-    queryKey: ["application-list", "all", userId, current, pageSize],
-    queryFn: () => AdminApplicationApi.getApplicationList(current, pageSize),
-    enabled: !!userId && admin,
+    queryKey: [
+      "application-list",
+      "all",
+      currentUserId,
+      current,
+      pageSize,
+      search ?? "",
+      filterUserId ?? "",
+      status ?? "",
+    ],
+    queryFn: () =>
+      AdminApplicationApi.getApplicationList({
+        current,
+        pageSize,
+        search: search || undefined,
+        userId: filterUserId || undefined,
+        status: status || undefined,
+      }),
+    enabled: !!currentUserId && admin,
   });
 }
