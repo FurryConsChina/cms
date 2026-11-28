@@ -28,7 +28,13 @@ export type PlaceInput = z.infer<typeof placeSchema>;
 
 export class PlaceAPI {
   static async list(
-    params: PageQuery & { name?: string; kind?: Place["kind"]; regionId?: string },
+    params: PageQuery & {
+      name?: string;
+      kind?: Place["kind"];
+      regionId?: string;
+      sortBy?: "name" | "eventCount";
+      sortOrder?: "asc" | "desc";
+    },
   ) {
     return (await Axios.get<List<Place>>("/cms/place", { params })).data;
   }

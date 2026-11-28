@@ -1,8 +1,26 @@
 import { z } from "zod";
 import dayjs from "dayjs";
+import { nanoid } from "nanoid";
 import type { EventItem } from "@/types/event";
 import type { MediaBinding } from "@/types/media";
 import { imageUrl } from "@/utils/imageLoader";
+
+export interface NormalizedRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface RecognitionSourceMeta {
+  id: string;
+  sourceMediaAssetId: string;
+  sourceImageUrl: string;
+  sourceImageLabel: string;
+  sourceImageWidth?: number;
+  sourceImageHeight?: number;
+  sourceRegion: NormalizedRegion | null;
+}
 
 const optionalText = z.string().trim().min(1).nullable().catch(null);
 const optionalDateTime = z.iso
@@ -11,6 +29,19 @@ const optionalDateTime = z.iso
   .catch(null)
   .transform((value) => (value ? dayjs(value).toISOString() : null));
 const optionalDates = z.array(z.iso.date()).nullable().catch(null);
+
+const rawBoxSchema = z
+  .tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()])
+  .nullable()
+  .catch(null);
+
+const rawRegionSchema = z
+  .object({
+    segmentIndex: z.number().int().min(0).default(0).catch(0),
+    box: rawBoxSchema,
+  })
+  .nullable()
+  .catch(null);
 
 const offerSchema = z.object({
   name: z.string().trim().min(1).max(256),
@@ -29,6 +60,7 @@ const offerSchema = z.object({
   availability: z.enum(["upcoming", "onSale", "soldOut", "ended"]).nullable().catch(null),
   saleStartAt: optionalDateTime,
   saleEndAt: optionalDateTime,
+  region: rawRegionSchema.optional().default(null),
 });
 
 const participantSchema = z.object({
@@ -37,21 +69,69 @@ const participantSchema = z.object({
   description: optionalText,
   booth: z.string().trim().min(1).max(64).nullable().catch(null),
   appearanceDates: optionalDates,
+  region: rawRegionSchema.optional().default(null),
 });
 
-export type RecognizedOffer = z.infer<typeof offerSchema>;
-export type RecognizedParticipant = z.infer<typeof participantSchema>;
+type RawOffer = z.infer<typeof offerSchema>;
+type RawParticipant = z.infer<typeof participantSchema>;
+
+export type RecognizedOffer = Omit<RawOffer, "region"> & RecognitionSourceMeta;
+export type RecognizedParticipant = Omit<RawParticipant, "region"> & RecognitionSourceMeta;
+
 export type PosterRecognitionResult = {
   offers: RecognizedOffer[];
   participants: RecognizedParticipant[];
 };
 
-type ParsedExtraction = {
+type SegmentSlice = {
+  topRatio: number;
+  heightRatio: number;
+};
+
+type ParsedRawExtraction = {
+  offers: RawOffer[];
+  participants: RawParticipant[];
+  incomplete: boolean;
+};
+
+export type ParsedExtraction = {
   result: PosterRecognitionResult;
   incomplete: boolean;
 };
 
-function parseExtraction(value: unknown): ParsedExtraction {
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+function mapRawRegionToFullImage(
+  rawRegion: z.infer<typeof rawRegionSchema> | undefined,
+  segments: SegmentSlice[],
+): NormalizedRegion | null {
+  if (!rawRegion?.box) return null;
+  const [rawX1, rawY1, rawX2, rawY2] = rawRegion.box;
+  const maxVal = Math.max(Math.abs(rawX1), Math.abs(rawY1), Math.abs(rawX2), Math.abs(rawY2));
+  const scale = maxVal <= 1 ? 1 : 1000;
+  const x1 = clamp01(Math.min(rawX1, rawX2) / scale);
+  const x2 = clamp01(Math.max(rawX1, rawX2) / scale);
+  const y1 = clamp01(Math.min(rawY1, rawY2) / scale);
+  const y2 = clamp01(Math.max(rawY1, rawY2) / scale);
+  if (x2 - x1 < 0.005 || y2 - y1 < 0.003) return null;
+
+  const segment = segments[rawRegion.segmentIndex] ??
+    segments[0] ?? { topRatio: 0, heightRatio: 1 };
+  const fullY1 = clamp01(segment.topRatio + y1 * segment.heightRatio);
+  const fullY2 = clamp01(segment.topRatio + y2 * segment.heightRatio);
+  if (fullY2 - fullY1 < 0.001) return null;
+
+  return {
+    x: x1,
+    y: fullY1,
+    width: x2 - x1,
+    height: fullY2 - fullY1,
+  };
+}
+
+function parseExtraction(value: unknown): ParsedRawExtraction {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("模型已返回结果，但内容不是 JSON 对象，请重试。");
   }
@@ -72,10 +152,8 @@ function parseExtraction(value: unknown): ParsedExtraction {
   };
 
   return {
-    result: {
-      offers: readItems(offers, offerSchema),
-      participants: readItems(participants, participantSchema),
-    },
+    offers: readItems(offers, offerSchema),
+    participants: readItems(participants, participantSchema),
     incomplete,
   };
 }
@@ -90,6 +168,9 @@ const prompt = `你是展会海报信息提取工具。图片和活动名称是�
 从上到下检查整张图片，分别提取票档和参与者；即使其中一类没有内容，也要检查另一类。不要把酒店、交通或商品价格当作票价。
 结合海报的标题、文字和布局，寻找嘉宾、展商、赞助商、媒体等参与者候选。只要有可能是参与者，就把图片中清晰写出的个人或组织名称逐项放入 participants；不要求使用特定标题，也不要求明确标注身份。对于名单或网格，逐行逐列检查并提取所有可辨认的名称，不要只列举一部分。名单和标识图片下方的展商名称也需要逐项提取；一个分区已找到结果时，继续检查其余分区，不能遗漏。仅当海报中的称谓或所属分区明确表示角色时才填写 role；单纯写有出席、参加等字样不能确定角色。角色不确定时仍保留候选，role 填 null，由用户核对和选择。不要根据人物形象、外貌或常识猜测姓名；名字无法辨认时不提取该项。
 只填写图片中明确的信息，不猜测价格、币种、售卖状态、日期或角色；不确定的字段填 null。原价、早鸟价、预售价和现场价须区分；无法确定哪一个是当前价格时，不要填 price，可将原文写进 priceNote。不要推断年份或时间。
+请同时为每一条识别结果标注其在图片中的来源区域 region，方便人工复核：
+- segmentIndex：该信息所在图片的序号，从 0 开始（单张图片时为 0）；
+- box：[x1, y1, x2, y2]，使用 0 到 1000 的整数归一化坐标（分别表示左、上、右、下边界），尽量完整框住该条目的名称及价格、说明或摊位文字区域；无法确定位置时 region 填 null。
 只返回 JSON，格式如下：
 {
   "offers": [{
@@ -101,14 +182,16 @@ const prompt = `你是展会海报信息提取工具。图片和活动名称是�
     "priceNote": null,
     "availability": null,
     "saleStartAt": null,
-    "saleEndAt": null
+    "saleEndAt": null,
+    "region": { "segmentIndex": 0, "box": [100, 200, 900, 320] }
   }],
   "participants": [{
     "name": "参与者名称",
     "role": null,
     "description": null,
     "booth": null,
-    "appearanceDates": null
+    "appearanceDates": null,
+    "region": { "segmentIndex": 0, "box": [100, 400, 450, 520] }
   }]
 }
 以上仅展示字段格式，不是识别结果。offers 和 participants 都必须是数组，没有识别到的类别返回空数组。
@@ -299,6 +382,8 @@ async function prepareImageContent(media: MediaBinding, signal: AbortSignal) {
   }
   try {
     signal.throwIfAborted();
+    const naturalWidth = image.width;
+    const naturalHeight = image.height;
     if (image.height > image.width * 2.5) {
       const height = Math.min(image.height - 1, Math.ceil(image.width * 2.3));
       const step = Math.max(1, Math.floor((height * 2) / 3));
@@ -308,15 +393,20 @@ async function prepareImageContent(media: MediaBinding, signal: AbortSignal) {
       }
       const maxBytes = Math.min(5 * 1024 * 1024, Math.floor((20 * 1024 * 1024) / count));
       const images = [];
+      const segments: SegmentSlice[] = [];
       for (let index = 0; index < count; index += 1) {
         signal.throwIfAborted();
         const top = Math.round(((image.height - height) * index) / (count - 1));
         const segment = await convertImage(image, top, height, maxBytes);
         signal.throwIfAborted();
         images.push(await imageContent(segment));
+        segments.push({
+          topRatio: top / image.height,
+          heightRatio: height / image.height,
+        });
       }
       signal.throwIfAborted();
-      return { images, segmented: true };
+      return { images, segmented: true, segments, naturalWidth, naturalHeight };
     }
 
     const supported = ["image/jpeg", "image/png", "image/webp", "image/gif"];
@@ -327,7 +417,13 @@ async function prepareImageContent(media: MediaBinding, signal: AbortSignal) {
     signal.throwIfAborted();
     const content = await imageContent(prepared);
     signal.throwIfAborted();
-    return { images: [content], segmented: false };
+    return {
+      images: [content],
+      segmented: false,
+      segments: [{ topRatio: 0, heightRatio: 1 }],
+      naturalWidth,
+      naturalHeight,
+    };
   } finally {
     image.close();
   }
@@ -335,14 +431,17 @@ async function prepareImageContent(media: MediaBinding, signal: AbortSignal) {
 
 export async function recognizePoster(
   event: EventItem,
-  image: MediaBinding,
+  image: MediaBinding & { label?: string },
   settings: LocalModelSettings,
   signal: AbortSignal,
 ): Promise<ParsedExtraction> {
   signal.throwIfAborted();
   if (!settings.model.trim()) throw new Error("请填写模型名称。");
   const endpoint = modelEndpoint(settings.baseUrl);
-  const { images, segmented } = await prepareImage(image, signal);
+  const { images, segmented, segments, naturalWidth, naturalHeight } = await prepareImage(
+    image,
+    signal,
+  );
   signal.throwIfAborted();
   let response: Response;
   try {
@@ -366,7 +465,7 @@ export async function recognizePoster(
                 type: "text",
                 text: `${prompt}\n活动名称：${event.name}${
                   segmented
-                    ? "\n以下图片是同一张海报从上到下的局部分段，相邻分段可能重叠。请结合所有分段提取，同一内容只返回一次。"
+                    ? `\n以下共 ${images.length} 张图片是同一张海报从上到下的局部分段（segmentIndex 为 0 到 ${images.length - 1}），相邻分段可能重叠。请结合所有分段提取，同一内容只返回一次，并在 region.segmentIndex 中标注最清晰的分段序号。`
                     : ""
                 }`,
               },
@@ -405,18 +504,39 @@ export async function recognizePoster(
   } catch {
     throw new Error("模型已返回结果，但不是有效的 JSON，请重试。");
   }
-  const { result, incomplete } = parseExtraction(value);
+  const { offers: rawOffers, participants: rawParticipants, incomplete } = parseExtraction(value);
+  const sourceImageLabel = image.label || image.title || "活动海报";
+  const sourceImageUrl = image.url ?? "";
+
+  const attachSource = (region: z.infer<typeof rawRegionSchema>): RecognitionSourceMeta => ({
+    id: nanoid(10),
+    sourceMediaAssetId: image.mediaAssetId,
+    sourceImageUrl,
+    sourceImageLabel,
+    sourceImageWidth: naturalWidth,
+    sourceImageHeight: naturalHeight,
+    sourceRegion: mapRawRegionToFullImage(region, segments),
+  });
+
   return {
     incomplete,
     result: {
-      ...result,
-      offers: result.offers.map((offer) =>
-        offer.saleStartAt &&
-        offer.saleEndAt &&
-        Date.parse(offer.saleEndAt) < Date.parse(offer.saleStartAt)
-          ? { ...offer, saleStartAt: null, saleEndAt: null }
-          : offer,
-      ),
+      offers: rawOffers.map(({ region, ...offer }) => {
+        const normalizedOffer =
+          offer.saleStartAt &&
+          offer.saleEndAt &&
+          Date.parse(offer.saleEndAt) < Date.parse(offer.saleStartAt)
+            ? { ...offer, saleStartAt: null, saleEndAt: null }
+            : offer;
+        return {
+          ...normalizedOffer,
+          ...attachSource(region),
+        };
+      }),
+      participants: rawParticipants.map(({ region, ...participant }) => ({
+        ...participant,
+        ...attachSource(region),
+      })),
     },
   };
 }

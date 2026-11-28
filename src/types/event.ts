@@ -77,6 +77,40 @@ export enum EventTicketChannelType {
 
 export type EventScaleKeyType = keyof typeof EventScale;
 
+export const EventCompletenessField = {
+  Time: "time",
+  Region: "region",
+  Place: "place",
+  Cover: "cover",
+  Poster: "poster",
+  Detail: "detail",
+  Sources: "sources",
+  TicketChannels: "ticketChannels",
+  Offers: "offers",
+  Participants: "participants",
+} as const;
+
+export type EventCompletenessField =
+  (typeof EventCompletenessField)[keyof typeof EventCompletenessField];
+
+export interface EventCompletenessItem {
+  field: EventCompletenessField;
+  weight: number;
+  score: number;
+  completed: boolean;
+  applicable: boolean;
+  current?: number;
+  target?: number;
+}
+
+export interface EventCompleteness {
+  score: number;
+  posterCount: number;
+  posterTarget: number;
+  missing: EventCompletenessField[];
+  items: EventCompletenessItem[];
+}
+
 export interface EventFeature {
   id?: string;
   name: string;
@@ -128,6 +162,7 @@ export interface IEvent extends BaseModel {
       qqGroups?: { label: string; value: string }[];
     };
   };
+  completeness?: EventCompleteness;
 }
 
 export type EventItem = IEvent;

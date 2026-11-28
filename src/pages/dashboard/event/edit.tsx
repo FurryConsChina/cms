@@ -1,13 +1,28 @@
 import { apiErrorMessage } from "@/utils/apiError";
-import { useMatch, useNavigate, useParams } from "react-router";
+import { useMatch, useNavigate, useParams, useSearchParams } from "react-router";
 import { lazy, Suspense, useState } from "react";
 import useSWR from "swr";
 import { IconArrowLeft } from "@tabler/icons-react";
 import { pickBy } from "es-toolkit";
 import dayjs from "dayjs";
-import { Button, Divider, Typography, Flex, App, Form, Space, Spin, Tabs, Tag } from "antd";
+import {
+  Alert,
+  Badge,
+  Button,
+  Divider,
+  Typography,
+  Flex,
+  App,
+  Form,
+  Space,
+  Spin,
+  Tabs,
+  Tag,
+} from "antd";
 import { Region } from "@/types/region";
 import { EditEventApiBody, EventAPI } from "@/api/cms/event";
+import { OfferAPI } from "@/api/cms/offer";
+import { ParticipantAPI } from "@/api/cms/participant";
 import DefaultContainer from "@/components/layout/Container";
 import useUnsavedChangesGuard from "@/hooks/useUnsavedChangesGuard";
 import { useZodValidateData as validateData } from "@/utils/form";
@@ -39,13 +54,14 @@ dayjs.locale("zh-cn");
 const { Title } = Typography;
 
 const OfferPanel = lazy(() => import("@/components/event/edit/OfferPanel"));
-const BenefitPanel = lazy(() => import("@/components/event/edit/BenefitPanel"));
 const ParticipantPanel = lazy(() => import("@/components/event/edit/ParticipantPanel"));
 const ParticipantEditor = lazy(() => import("@/components/event/edit/ParticipantEditor"));
 const PosterRecognitionPanel = lazy(() => import("@/components/event/edit/PosterRecognitionPanel"));
 
 export default function EventEditPage() {
   const { eventId, participantId } = useParams();
+  const [searchParams] = useSearchParams();
+  const copyFrom = !eventId ? searchParams.get("copyFrom")?.trim() || undefined : undefined;
   const sectionMatch = useMatch("/dashboard/event/:eventId/:section/*");
   const section = sectionMatch?.params.section ?? "basic";
   const navigate = useNavigate();
@@ -59,6 +75,33 @@ export default function EventEditPage() {
     eventId ? ["event-detail", eventId] : null,
     () => EventAPI.getEventDetail({ id: eventId! }),
     { revalidateOnFocus: false, revalidateOnReconnect: false },
+  );
+  const {
+    data: copySource,
+    error: copyError,
+    isLoading: copyLoading,
+  } = useSWR<EventItem, Error>(
+    copyFrom ? ["event-copy-source", copyFrom] : null,
+    () => EventAPI.getEventDetail({ id: copyFrom! }, { includeMedia: false }),
+    { revalidateOnFocus: false, revalidateOnReconnect: false, shouldRetryOnError: false },
+  );
+  const { data: tabSummary } = useSWR(
+    admin && eventId ? ["event-tab-summary", eventId] : null,
+    async ([, id]: [string, string]) => {
+      const [offers, draftOffers, participants, draftParticipants] = await Promise.all([
+        OfferAPI.list({ eventId: id, current: 1, pageSize: 1 }),
+        OfferAPI.list({ eventId: id, publishStatus: "draft", current: 1, pageSize: 1 }),
+        ParticipantAPI.list({ eventId: id, current: 1, pageSize: 1 }),
+        ParticipantAPI.list({ eventId: id, publishStatus: "draft", current: 1, pageSize: 1 }),
+      ]);
+      return {
+        offerTotal: offers.total,
+        offerDrafts: draftOffers.total,
+        participantTotal: participants.total,
+        participantDrafts: draftParticipants.total,
+      };
+    },
+    { revalidateOnFocus: false },
   );
   const reloadEvent = async () => {
     const refreshed = await EventAPI.getEventDetail({ id: eventId! });
@@ -79,13 +122,33 @@ export default function EventEditPage() {
     return (
       <div className="space-y-4">
         <DefaultContainer className="sticky top-0 z-20">
-          <Title level={3} className="m-0">
-            新建展会
-          </Title>
+          <Flex align="center" gap={12} wrap>
+            <Title level={3} className="m-0">
+              新建展会
+            </Title>
+            {copySource && (
+              <Typography.Text type="secondary">基于「{copySource.name}」预填</Typography.Text>
+            )}
+          </Flex>
         </DefaultContainer>
-        <DefaultContainer>
-          <EventEditorContent key="create" />
-        </DefaultContainer>
+        {copyFrom && copyLoading ? (
+          loading
+        ) : (
+          <DefaultContainer>
+            {copyFrom && copyError && (
+              <Alert
+                className="mb-4"
+                type="warning"
+                showIcon
+                title={`无法读取原活动信息（${apiErrorMessage(copyError)}），已切换为空白表单。`}
+              />
+            )}
+            <EventEditorContent
+              key={copySource ? `copy-${copySource.id}` : "create"}
+              template={copySource}
+            />
+          </DefaultContainer>
+        )}
       </div>
     );
   }
@@ -148,14 +211,48 @@ export default function EventEditPage() {
       {admin && (
         <nav aria-label="展会编辑导航">
           <Tabs
-            activeKey={section === "basic" ? basePath : `${basePath}/${section}`}
+            activeKey={
+              section === "basic"
+                ? basePath
+                : section === "benefits"
+                  ? `${basePath}/offers`
+                  : `${basePath}/${section}`
+            }
             className="[&_.ant-tabs-nav]:mb-0 [&_.ant-tabs-nav::before]:border-b-0"
             items={[
               { key: basePath, label: "基础资料" },
-              { key: `${basePath}/offers`, label: "票档" },
-              { key: `${basePath}/benefits`, label: "票档权益" },
-              { key: `${basePath}/participants`, label: "参加者" },
-              { key: `${basePath}/poster-recognition`, label: "识别海报" },
+              {
+                key: `${basePath}/offers`,
+                label: (
+                  <Space size={6}>
+                    <span>票务{tabSummary ? ` (${tabSummary.offerTotal})` : ""}</span>
+                    {tabSummary && tabSummary.offerDrafts > 0 && (
+                      <Badge
+                        color="orange"
+                        title={`有 ${tabSummary.offerDrafts} 个草稿票档待发布`}
+                      />
+                    )}
+                  </Space>
+                ),
+              },
+              {
+                key: `${basePath}/participants`,
+                label: (
+                  <Space size={6}>
+                    <span>参加者{tabSummary ? ` (${tabSummary.participantTotal})` : ""}</span>
+                    {tabSummary && tabSummary.participantDrafts > 0 && (
+                      <Badge
+                        color="orange"
+                        title={`有 ${tabSummary.participantDrafts} 位草稿参加者待发布`}
+                      />
+                    )}
+                  </Space>
+                ),
+              },
+              {
+                key: `${basePath}/poster-recognition`,
+                label: `识别海报${event ? ` (${event.poster.length})` : ""}`,
+              },
             ]}
             onChange={(path) => {
               Promise.resolve(navigate(path)).catch((error: unknown) => {
@@ -167,10 +264,11 @@ export default function EventEditPage() {
       )}
       {event ? (
         <Suspense key={eventId} fallback={loading}>
-          {section === "offers" ? (
-            <OfferPanel eventId={eventId} />
-          ) : section === "benefits" ? (
-            <BenefitPanel eventId={eventId} />
+          {section === "offers" || section === "benefits" ? (
+            <OfferPanel
+              eventId={eventId}
+              initialView={section === "benefits" ? "benefits" : "offers"}
+            />
           ) : section === "poster-recognition" ? (
             <PosterRecognitionPanel event={event} />
           ) : section === "participants" ? (
@@ -195,15 +293,17 @@ export default function EventEditPage() {
 function EventEditorContent({
   event,
   onSaved,
+  template,
 }:
-  | { event: EventItem; onSaved: () => Promise<EventItem> }
-  | { event?: undefined; onSaved?: never }) {
+  | { event: EventItem; onSaved: () => Promise<EventItem>; template?: never }
+  | { event?: undefined; onSaved?: never; template?: EventItem }) {
   const navigate = useNavigate();
   const { message, modal } = App.useApp();
   const cleanedEvent = event ? pickBy(event, (v) => v !== "" && v != null) : {};
+  const source = event ?? template;
 
   const [selectedRegion, setSelectedRegion] = useState<Region | undefined>(
-    event?.region ?? undefined,
+    source?.region ?? undefined,
   );
 
   const defaultStartAt = new Date(new Date().setHours(10, 0, 0, 0)).toISOString();
@@ -219,22 +319,22 @@ function EventEditorContent({
         ? null
         : dayjs(defaultStartAt),
     endAt: cleanedEvent.endAt ? dayjs(cleanedEvent.endAt) : event ? null : dayjs(defaultEndAt),
-    placeId: cleanedEvent.placeId,
+    placeId: event ? cleanedEvent.placeId : (template?.placeId ?? undefined),
     locationNotes: cleanedEvent.locationNotes,
-    regionId: cleanedEvent.regionId,
+    regionId: event ? cleanedEvent.regionId : (template?.regionId ?? undefined),
     features: cleanedEvent.features || [],
     cover: cleanedEvent.cover || null,
     poster: cleanedEvent.poster || [],
     organizations:
-      cleanedEvent.organizers?.map(({ organization, isPrimary }) => ({
+      source?.organizers?.map(({ organization, isPrimary }) => ({
         id: organization.id,
         isPrimary,
       })) ?? [],
     detail: cleanedEvent.detail,
     status: cleanedEvent.status || EventStatus.EventScheduled,
-    type: cleanedEvent.type || EventType.AllInCon,
-    scale: cleanedEvent.scale || EventScale.Cosy,
-    locationType: cleanedEvent.locationType || EventLocationType.Hotel,
+    type: source?.type || EventType.AllInCon,
+    scale: source?.scale || EventScale.Cosy,
+    locationType: source?.locationType || EventLocationType.Hotel,
     sources: cleanedEvent.sources || [],
     ticketChannels: cleanedEvent.ticketChannels || [],
     extra: cleanedEvent.extra || {},
@@ -318,13 +418,14 @@ function EventEditorContent({
       initialValues={initialValues}
     >
       {confirmationModal}
-      <BasicInfo organizations={event?.organizers.map(({ organization }) => organization) ?? []} />
+      <BasicInfo organizations={source?.organizers.map(({ organization }) => organization) ?? []} />
 
       <Divider dashed size="small" />
 
       <GeographicInfo
         form={form}
         event={event}
+        initialPlace={template?.place}
         selectedRegion={selectedRegion}
         setSelectedRegion={setSelectedRegion}
       />

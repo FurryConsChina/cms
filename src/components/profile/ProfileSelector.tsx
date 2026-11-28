@@ -11,6 +11,7 @@ interface ProfileSelectorProps {
   value?: string | null;
   onChange?: (value?: string) => void;
   searchOnly?: boolean;
+  initialSearch?: string;
   antdSelectProps?: SelectProps;
 }
 
@@ -19,10 +20,16 @@ export default function ProfileSelector({
   value,
   onChange,
   searchOnly = false,
+  initialSearch,
   antdSelectProps,
 }: ProfileSelectorProps) {
-  const [search, setSearch] = useState("");
-  const [keyword, setKeyword] = useState("");
+  const [search, setSearch] = useState(initialSearch ?? "");
+  const [keyword, setKeyword] = useState(initialSearch?.trim() ?? "");
+  useEffect(() => {
+    const next = initialSearch?.trim() ?? "";
+    setSearch(next);
+    setKeyword(next);
+  }, [initialSearch]);
   const trimmedSearch = search.trim();
   useEffect(() => {
     const timer = setTimeout(() => setKeyword(trimmedSearch), 300);
@@ -52,7 +59,7 @@ export default function ProfileSelector({
   return (
     <Select
       allowClear
-      placeholder="搜索主体资料"
+      placeholder="搜索嘉宾 / 品牌"
       {...antdSelectProps}
       id={id}
       value={value}

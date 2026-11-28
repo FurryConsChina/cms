@@ -1,10 +1,8 @@
 import { useState, useEffect, useRef } from "react";
-import { useNavigate } from "react-router";
-import useSWR from "swr";
-import { IconArrowUp, IconArrowDown } from "@tabler/icons-react";
+import useSWR, { useSWRConfig } from "swr";
+import { IconSearch } from "@tabler/icons-react";
 import type { ColumnsType } from "antd/es/table";
-import { App, Button, Flex, Form, Modal, Select, Space, Table, Tag } from "antd";
-import { toOptions } from "@/consts/labels";
+import { App, Button, Drawer, Flex, Form, Input, Segmented, Space, Switch, Tag } from "antd";
 import { publishStatusLabels } from "@/consts/publishStatus";
 import type { PublishStatus } from "@/types/publishStatus";
 import { ParticipantAPI, participantSchema, toParticipantInput } from "@/api/cms/participant";
@@ -16,16 +14,24 @@ import useUnsavedChangesGuard from "@/hooks/useUnsavedChangesGuard";
 import { apiErrorMessage } from "@/utils/apiError";
 import { toNullable } from "@/utils/form";
 import ParticipantFields from "./ParticipantFields";
+import SortableTable from "./SortableTable";
 
 const roles = { guest: "嘉宾", exhibitor: "展商", sponsor: "赞助商", media: "媒体" };
+const roleColors: Record<Participant["role"], string> = {
+  guest: "purple",
+  exhibitor: "blue",
+  sponsor: "gold",
+  media: "cyan",
+};
 
 const participantName = (v: Participant) => v.profile?.name || v.organization?.name || "未命名";
 
 export default function EventParticipantPanel({ eventId }: { eventId: string }) {
-  const navigate = useNavigate();
   const [role, setRole] = useState<Participant["role"]>();
   const [publishStatus, setPublishStatus] = useState<PublishStatus>();
+  const [keyword, setKeyword] = useState("");
   const { message, modal } = App.useApp();
+  const { mutate: mutateGlobal } = useSWRConfig();
   const [current, setCurrent] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   useEffect(() => {
@@ -42,36 +48,43 @@ export default function EventParticipantPanel({ eventId }: { eventId: string }) 
     },
   );
   const [sorting, setSorting] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [opening, setOpening] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editing, setEditing] = useState<Participant>();
+  const [openingId, setOpeningId] = useState<string>();
+  const [openingCreate, setOpeningCreate] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [updatingId, setUpdatingId] = useState<string>();
+  const [publishingAll, setPublishingAll] = useState(false);
   const [dirty, setDirty] = useState(false);
   const submitting = useRef(false);
   const [form] = Form.useForm();
   const { busy: mediaBusy, onBusyChange } = useMediaBusy();
   Form.useWatch([], form);
   const { confirmationModal } = useUnsavedChangesGuard({
-    dirty: creating && (dirty || form.isFieldsTouched()),
+    dirty: drawerOpen && (dirty || form.isFieldsTouched()),
     busy: saving || mediaBusy || submitting.current,
   });
-  const openEditor = (participantId: string) => {
-    navigate(`/dashboard/event/${eventId}/participants/${participantId}/edit`);
+
+  const revalidateRelated = async () => {
+    await Promise.all([mutate(), mutateGlobal(["event-tab-summary", eventId])]);
   };
+
   const refresh = () => {
     mutate().catch((error: unknown) => {
       message.error(apiErrorMessage(error));
     });
   };
+
   const openCreate = async () => {
-    if (opening) return;
-    setOpening(true);
+    if (openingCreate || openingId) return;
+    setOpeningCreate(true);
     try {
       const { total } = await ParticipantAPI.list({ eventId, current: 1, pageSize: 1 });
       form.resetFields();
       const values = {
         eventId,
-        role: "guest",
-        publishStatus: "draft",
+        role: role ?? "guest",
+        publishStatus: "published" as const,
         sortOrder: total,
         isFeatured: false,
         profileId: null,
@@ -83,16 +96,44 @@ export default function EventParticipantPanel({ eventId }: { eventId: string }) 
       };
       form.setFieldsValue(values);
       form.setFields(Object.keys(values).map((name) => ({ name, touched: false })));
+      setEditing(undefined);
       setDirty(false);
-      setCreating(true);
+      setDrawerOpen(true);
+    } catch (error) {
+      message.error(apiErrorMessage(error));
     } finally {
-      setOpening(false);
+      setOpeningCreate(false);
     }
   };
-  const closeCreate = () => {
+
+  const openEdit = async (record: Participant) => {
+    if (openingCreate || openingId) return;
+    setOpeningId(record.id);
+    try {
+      const detailed = await ParticipantAPI.detail(record);
+      form.resetFields();
+      const values = {
+        portrait: [],
+        gallery: [],
+        ...detailed,
+        subjectType: detailed.organizationId ? "organization" : "profile",
+      };
+      form.setFieldsValue(values);
+      form.setFields(Object.keys(values).map((name) => ({ name, touched: false })));
+      setEditing(detailed);
+      setDirty(false);
+      setDrawerOpen(true);
+    } catch (error) {
+      message.error(apiErrorMessage(error));
+    } finally {
+      setOpeningId(undefined);
+    }
+  };
+
+  const closeDrawer = () => {
     if (submitting.current || mediaBusy) return;
     if (!dirty && !form.isFieldsTouched()) {
-      setCreating(false);
+      setDrawerOpen(false);
       return;
     }
     modal.confirm({
@@ -100,10 +141,11 @@ export default function EventParticipantPanel({ eventId }: { eventId: string }) 
       okText: "放弃",
       okButtonProps: { danger: true },
       cancelText: "继续编辑",
-      onOk: () => setCreating(false),
+      onOk: () => setDrawerOpen(false),
     });
   };
-  const createParticipant = async ({ subjectType, ...values }: Record<string, unknown>) => {
+
+  const saveParticipant = async ({ subjectType, ...values }: Record<string, unknown>) => {
     if (submitting.current || mediaBusy) return;
     const parsed = participantSchema.safeParse(
       toNullable({
@@ -124,11 +166,11 @@ export default function EventParticipantPanel({ eventId }: { eventId: string }) 
     submitting.current = true;
     setSaving(true);
     try {
-      await ParticipantAPI.save(undefined, parsed.data);
+      await ParticipantAPI.save(editing?.id, parsed.data);
       setDirty(false);
-      setCreating(false);
-      message.success("已创建");
-      mutate().catch(() => message.warning("已创建，列表刷新失败，请手动刷新"));
+      setDrawerOpen(false);
+      message.success(editing ? "已保存" : "已创建");
+      await revalidateRelated();
     } catch (error) {
       message.error(apiErrorMessage(error));
     } finally {
@@ -136,109 +178,170 @@ export default function EventParticipantPanel({ eventId }: { eventId: string }) 
       setSaving(false);
     }
   };
+
   const records = data?.records ?? [];
-  const reorder: ((record: Participant, sortOrder: number) => Promise<Participant>) | undefined =
-    role || publishStatus
-      ? undefined
-      : (record, sortOrder) =>
-          ParticipantAPI.save(record.id, { ...toParticipantInput(record), sortOrder });
-  const move = async (index: number, offset: -1 | 1) => {
-    if (!reorder) return;
-    const next = [...records];
-    [next[index], next[index + offset]] = [next[index + offset], next[index]];
+  const trimmedKeyword = keyword.trim().toLowerCase();
+  const visibleRecords = trimmedKeyword
+    ? records.filter((item) => {
+        const name = participantName(item).toLowerCase();
+        const booth = (item.booth ?? "").toLowerCase();
+        const tier = (item.tier ?? "").toLowerCase();
+        return (
+          name.includes(trimmedKeyword) ||
+          booth.includes(trimmedKeyword) ||
+          tier.includes(trimmedKeyword)
+        );
+      })
+    : records;
+  const draftRecords = records.filter((item) => item.publishStatus === "draft");
+  const canReorder = !role && !publishStatus && !trimmedKeyword;
+
+  const handleReorder = async (next: Participant[]) => {
     const base = (current - 1) * pageSize;
     setSorting(true);
     try {
-      for (const [i, record] of next.entries()) {
-        if (record.sortOrder !== base + i) await reorder(record, base + i);
+      for (const [index, record] of next.entries()) {
+        if (record.sortOrder !== base + index) {
+          await ParticipantAPI.save(record.id, {
+            ...toParticipantInput(record),
+            sortOrder: base + index,
+          });
+        }
       }
+      message.success("排序已更新");
     } catch (error) {
       message.error(apiErrorMessage(error));
     } finally {
       setSorting(false);
-      await mutate();
+      await revalidateRelated();
     }
   };
+
+  const patchInline = async (
+    record: Participant,
+    patch: Partial<Pick<Participant, "publishStatus" | "isFeatured">>,
+    successText: string,
+  ) => {
+    setUpdatingId(record.id);
+    try {
+      await ParticipantAPI.save(record.id, { ...toParticipantInput(record), ...patch });
+      message.success(successText);
+      await revalidateRelated();
+    } catch (error) {
+      message.error(apiErrorMessage(error));
+    } finally {
+      setUpdatingId(undefined);
+    }
+  };
+
+  const publishAllDrafts = async () => {
+    setPublishingAll(true);
+    try {
+      const { records: allDrafts } = await ParticipantAPI.list({
+        eventId,
+        publishStatus: "draft",
+        current: 1,
+        pageSize: 100,
+      });
+      if (!allDrafts.length) {
+        message.info("当前没有草稿参加者");
+        return;
+      }
+      for (const record of allDrafts) {
+        await ParticipantAPI.save(record.id, {
+          ...toParticipantInput(record),
+          publishStatus: "published",
+        });
+      }
+      message.success(`已发布 ${allDrafts.length} 位草稿参加者`);
+      await revalidateRelated();
+    } catch (error) {
+      message.error(apiErrorMessage(error));
+    } finally {
+      setPublishingAll(false);
+    }
+  };
+
   const columns: ColumnsType<Participant> = [
-    ...(reorder
-      ? [
-          {
-            title: "顺序",
-            key: "order",
-            width: 90,
-            render: (_: unknown, _record: Participant, index: number) => (
-              <Space.Compact>
-                <Button
-                  size="small"
-                  aria-label="上移"
-                  disabled={sorting || index === 0}
-                  icon=<IconArrowUp size={14} />
-                  onClick={() => {
-                    move(index, -1).catch((error: unknown) => {
-                      message.error(apiErrorMessage(error));
-                    });
-                  }}
-                />
-                <Button
-                  size="small"
-                  aria-label="下移"
-                  disabled={sorting || index === records.length - 1}
-                  icon=<IconArrowDown size={14} />
-                  onClick={() => {
-                    move(index, 1).catch((error: unknown) => {
-                      message.error(apiErrorMessage(error));
-                    });
-                  }}
-                />
-              </Space.Compact>
-            ),
-          },
-        ]
-      : []),
     {
       title: "参加者",
       render: (_, v) => (
-        <Space>
-          {participantName(v)}
-          <Tag>{v.organization ? "组织" : "主体资料"}</Tag>
+        <Space size={6}>
+          <span>{participantName(v)}</span>
+          <Tag style={{ marginInlineEnd: 0 }}>{v.organization ? "主办方" : "嘉宾 / 品牌"}</Tag>
         </Space>
       ),
     },
     {
       title: "角色",
       key: "role",
-      filters: Object.entries(roles).map(([value, text]) => ({ value, text })),
-      filterMultiple: false,
-      filteredValue: role ? [role] : null,
-      render: (_, v) => roles[v.role],
+      width: 100,
+      render: (_, v) => <Tag color={roleColors[v.role]}>{roles[v.role]}</Tag>,
     },
     {
       title: "发布状态",
       key: "publishStatus",
+      width: 110,
       filters: Object.entries(publishStatusLabels).map(([value, text]) => ({ value, text })),
       filterMultiple: false,
       filteredValue: publishStatus ? [publishStatus] : null,
-      render: (_, v) => (
-        <Tag color={v.publishStatus === "published" ? "green" : "default"}>
-          {publishStatusLabels[v.publishStatus]}
-        </Tag>
+      render: (_, record) => (
+        <Switch
+          size="small"
+          checked={record.publishStatus === "published"}
+          loading={updatingId === record.id}
+          checkedChildren="已发布"
+          unCheckedChildren="草稿"
+          onChange={(checked) => {
+            patchInline(
+              record,
+              { publishStatus: checked ? "published" : "draft" },
+              checked ? "已发布" : "已设为草稿",
+            ).catch((error: unknown) => message.error(apiErrorMessage(error)));
+          }}
+        />
       ),
     },
-    { title: "摊位", dataIndex: "booth" },
-    { title: "级别", dataIndex: "tier" },
-    { title: "重点展示", render: (_, v) => (v.isFeatured ? <Tag color="gold">重点</Tag> : "—") },
+    { title: "摊位", dataIndex: "booth", render: (value: string | null) => value || "—" },
+    { title: "级别", dataIndex: "tier", render: (value: string | null) => value || "—" },
+    {
+      title: "重点展示",
+      width: 100,
+      render: (_, record) => (
+        <Switch
+          size="small"
+          checked={record.isFeatured}
+          loading={updatingId === record.id}
+          onChange={(checked) => {
+            patchInline(
+              record,
+              { isFeatured: checked },
+              checked ? "已设为重点展示" : "已取消重点展示",
+            ).catch((error: unknown) => message.error(apiErrorMessage(error)));
+          }}
+        />
+      ),
+    },
     {
       title: "操作",
       key: "actions",
+      width: 150,
       render: (_, record) => (
         <Space wrap>
-          <Button onClick={() => openEditor(record.id)}>编辑</Button>
           <Button
+            size="small"
+            loading={openingId === record.id}
+            onClick={() => void openEdit(record)}
+          >
+            编辑
+          </Button>
+          <Button
+            size="small"
             danger
             onClick={() =>
               modal.confirm({
                 title: "确认移除这位参加者？",
-                content: "只移除当前展会的参加关系，不会删除主体资料或组织。",
+                content: "只移除当前展会的参加关系，不会删除嘉宾 / 品牌或展会主办方资料。",
                 okText: "移除",
                 cancelText: "取消",
                 okButtonProps: { danger: true },
@@ -246,7 +349,7 @@ export default function EventParticipantPanel({ eventId }: { eventId: string }) 
                   try {
                     await ParticipantAPI.delete(record.id);
                     message.success("已移除");
-                    await mutate();
+                    await revalidateRelated();
                   } catch (error) {
                     message.error(apiErrorMessage(error));
                     throw error;
@@ -261,15 +364,46 @@ export default function EventParticipantPanel({ eventId }: { eventId: string }) 
       ),
     },
   ];
+
   return (
     <DefaultContainer className="space-y-4">
       {confirmationModal}
-      <Flex justify="flex-end" align="center" wrap gap={12}>
-        <Space>
+      <Flex justify="space-between" align="center" wrap gap={12}>
+        <Flex align="center" wrap gap={10}>
+          <Segmented<string>
+            value={role ?? "all"}
+            onChange={(value) =>
+              setRole(value === "all" ? undefined : (value as Participant["role"]))
+            }
+            options={[
+              { value: "all", label: "全部" },
+              ...Object.entries(roles).map(([value, label]) => ({ value, label })),
+            ]}
+          />
+          <Input
+            allowClear
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+            prefix={<IconSearch size={14} />}
+            placeholder="过滤当前页姓名/摊位/级别"
+            style={{ width: 220 }}
+          />
+        </Flex>
+        <Space wrap>
+          {draftRecords.length > 0 && (
+            <Button
+              loading={publishingAll}
+              onClick={() => {
+                publishAllDrafts().catch((error: unknown) => message.error(apiErrorMessage(error)));
+              }}
+            >
+              一键发布全部草稿
+            </Button>
+          )}
           <Button onClick={refresh}>刷新</Button>
           <Button
             type="primary"
-            loading={opening}
+            loading={openingCreate}
             onClick={() => {
               openCreate().catch((error: unknown) => message.error(apiErrorMessage(error)));
             }}
@@ -279,15 +413,18 @@ export default function EventParticipantPanel({ eventId }: { eventId: string }) 
         </Space>
       </Flex>
 
-      <Table
-        rowKey="id"
+      <SortableTable<Participant>
+        sortable={canReorder}
+        sortDisabled={sorting}
+        onReorder={(next) => {
+          handleReorder(next).catch((error: unknown) => message.error(apiErrorMessage(error)));
+        }}
         columns={columns}
-        dataSource={records}
+        dataSource={visibleRecords}
         loading={isLoading || sorting}
         scroll={{ x: "max-content" }}
         onChange={(_pagination, values, _sorter, extra) => {
           if (extra.action !== "filter") return;
-          setRole(values.role?.[0] as Participant["role"] | undefined);
           setPublishStatus(values.publishStatus?.[0] as PublishStatus | undefined);
         }}
         pagination={{
@@ -301,53 +438,49 @@ export default function EventParticipantPanel({ eventId }: { eventId: string }) 
           },
         }}
       />
-      <Modal
-        title="新建参加者"
-        open={creating}
-        onCancel={closeCreate}
-        centered
-        width={760}
+
+      <Drawer
+        title={editing ? `编辑参加者：${participantName(editing)}` : "新建参加者"}
+        open={drawerOpen}
+        onClose={closeDrawer}
+        size={720}
         destroyOnHidden
-        footer=<Flex justify="flex-end" gap={8}>
-          <Button onClick={closeCreate} disabled={saving || mediaBusy}>
-            取消
-          </Button>
-          <Button
-            type="primary"
-            loading={saving}
-            disabled={mediaBusy}
-            onClick={() => form.submit()}
-          >
-            创建
-          </Button>
-        </Flex>
+        footer={
+          <Flex justify="flex-end" gap={8}>
+            <Button onClick={closeDrawer} disabled={saving || mediaBusy}>
+              取消
+            </Button>
+            <Button
+              type="primary"
+              loading={saving}
+              disabled={mediaBusy}
+              onClick={() => form.submit()}
+            >
+              {editing ? "保存" : "创建"}
+            </Button>
+          </Flex>
+        }
       >
         <Form
           form={form}
           layout="vertical"
           disabled={saving}
           onFinish={(values: Record<string, unknown>) => {
-            createParticipant(values).catch((error: unknown) =>
+            saveParticipant(values).catch((error: unknown) =>
               message.error(apiErrorMessage(error)),
             );
           }}
           onValuesChange={() => setDirty(true)}
           scrollToFirstError
         >
-          <Form.Item
-            label="发布状态"
-            name="publishStatus"
-            rules={[{ required: true, message: "请选择发布状态" }]}
-          >
-            <Select options={toOptions(publishStatusLabels)} />
-          </Form.Item>
           <ParticipantFields
             form={form}
+            showPublishStatus
             disabled={saving || mediaBusy}
             onBusyChange={onBusyChange}
           />
         </Form>
-      </Modal>
+      </Drawer>
     </DefaultContainer>
   );
 }

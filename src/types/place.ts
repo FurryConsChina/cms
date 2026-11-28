@@ -14,4 +14,5 @@ export type Place = {
   sourceCoordinateSystem?: string | null;
   sourcePlaceId?: string | null;
   region?: Region;
+  eventCount?: number;
 };

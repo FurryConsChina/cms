@@ -1,4 +1,10 @@
-import { EventLocationType, EventScale, EventStatus, EventType } from "@/types/event";
+import {
+  EventCompletenessField,
+  EventLocationType,
+  EventScale,
+  EventStatus,
+  EventType,
+} from "@/types/event";
 
 export const EventStatusLabel = {
   [EventStatus.EventScheduled]: "正常",
@@ -44,4 +50,17 @@ export const EventDefaultThumbnail = {
   default: "fec-event-default-cover.png",
   blank: "fec-event-blank-cover.png",
   cancel: "fec-event-cancel-cover.png",
+};
+
+export const EventCompletenessFieldLabel: Record<EventCompletenessField, string> = {
+  [EventCompletenessField.Time]: "举办时间",
+  [EventCompletenessField.Region]: "举办地区",
+  [EventCompletenessField.Place]: "活动场地",
+  [EventCompletenessField.Cover]: "封面图",
+  [EventCompletenessField.Poster]: "详情海报",
+  [EventCompletenessField.Detail]: "展会描述",
+  [EventCompletenessField.Sources]: "信息来源",
+  [EventCompletenessField.TicketChannels]: "购票渠道",
+  [EventCompletenessField.Offers]: "已发布票档",
+  [EventCompletenessField.Participants]: "已发布参加者",
 };

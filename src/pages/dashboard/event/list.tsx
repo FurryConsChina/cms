@@ -1,13 +1,22 @@
 import useAuthStore from "@/stores/auth";
-import { isPlatform } from "@/utils/permissions";
+import { isAdmin, isPlatform } from "@/utils/permissions";
 import { cleanPageCache } from "@/api/cms/cache";
 import { EventAPI } from "@/api/cms/event";
 import DefaultContainer from "@/components/layout/Container";
-import { EventScaleLabel, EventStatusColor, EventStatusLabel } from "@/consts/event";
-import { EventItem } from "@/types/event";
 import {
+  EventCompletenessFieldLabel,
+  EventScaleLabel,
+  EventStatusColor,
+  EventStatusLabel,
+} from "@/consts/event";
+import { EventCompletenessField, type EventItem } from "@/types/event";
+import {
+  IconAlertCircle,
+  IconCheck,
   IconCirclePlus,
+  IconCopy,
   IconEdit,
+  IconFilter,
   IconLink,
   IconMenu,
   IconRefresh,
@@ -20,8 +29,11 @@ import {
   Dropdown,
   Flex,
   Input,
+  InputNumber,
   MenuProps,
   Popover,
+  Progress,
+  Select,
   Space,
   Table,
   TableColumnType,
@@ -31,7 +43,14 @@ import {
 } from "antd";
 import { ColumnsType, FilterDropdownProps } from "antd/es/table/interface";
 import dayjs from "dayjs";
-import { parseAsInteger, parseAsString, useQueryStates } from "nuqs";
+import {
+  parseAsArrayOf,
+  parseAsInteger,
+  parseAsString,
+  parseAsStringLiteral,
+  useQueryStates,
+} from "nuqs";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useEventsList } from "@/hooks/api/event/useEventsList";
 import { apiErrorMessage } from "@/utils/apiError";
@@ -40,9 +59,178 @@ const { Title } = Typography;
 
 type SearchField = "search" | "orgSearch" | "regionName" | "placeName" | "placeAddress";
 
+const completenessFieldValues = Object.values(EventCompletenessField);
+const completenessOrderValues = ["asc", "desc"] as const;
+
+const completenessPresets: Array<{ label: string; min: number; max: number }> = [
+  { label: "未完善 (<100%)", min: 0, max: 99 },
+  { label: "< 60%", min: 0, max: 59 },
+  { label: "60%–79%", min: 60, max: 79 },
+  { label: "80%–99%", min: 80, max: 99 },
+  { label: "已完善 (100%)", min: 100, max: 100 },
+];
+
+const completenessFieldOptions = completenessFieldValues.map((field) => ({
+  value: field,
+  label: EventCompletenessFieldLabel[field],
+}));
+
+function getCompletenessColor(score: number) {
+  if (score >= 100) return "#52c41a";
+  if (score >= 60) return "#1677ff";
+  if (score >= 40) return "#fa8c16";
+  return "#ff4d4f";
+}
+
+function getCompletenessTargetPath(eventId: string, field: EventCompletenessField, admin: boolean) {
+  if (admin && field === EventCompletenessField.Offers) return `/dashboard/event/${eventId}/offers`;
+  if (admin && field === EventCompletenessField.Participants) {
+    return `/dashboard/event/${eventId}/participants`;
+  }
+  return `/dashboard/event/${eventId}`;
+}
+
+function CompletenessFilterDropdown({
+  visible,
+  min,
+  max,
+  missingFields,
+  onApply,
+  onReset,
+  onClose,
+}: {
+  visible: boolean;
+  min: number | null;
+  max: number | null;
+  missingFields: EventCompletenessField[] | null;
+  onApply: (next: {
+    completenessMin: number | null;
+    completenessMax: number | null;
+    missingFields: EventCompletenessField[] | null;
+  }) => void;
+  onReset: () => void;
+  onClose: () => void;
+}) {
+  const [draftMin, setDraftMin] = useState<number | null>(min);
+  const [draftMax, setDraftMax] = useState<number | null>(max);
+  const [draftMissing, setDraftMissing] = useState<EventCompletenessField[]>(missingFields ?? []);
+
+  useEffect(() => {
+    if (!visible) return;
+    setDraftMin(min);
+    setDraftMax(max);
+    setDraftMissing(missingFields ?? []);
+  }, [visible, min, max, missingFields]);
+
+  const handleApply = () => {
+    let nextMin = draftMin;
+    let nextMax = draftMax;
+    if (nextMin != null && nextMax != null && nextMin > nextMax) {
+      [nextMin, nextMax] = [nextMax, nextMin];
+    }
+    onApply({
+      completenessMin: nextMin,
+      completenessMax: nextMax,
+      missingFields: draftMissing.length ? draftMissing : null,
+    });
+  };
+
+  return (
+    <div style={{ padding: 12, width: 300 }} onKeyDown={(e) => e.stopPropagation()}>
+      <Flex vertical gap={10}>
+        <div>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            快捷档位
+          </Typography.Text>
+          <Flex wrap gap={6} style={{ marginTop: 6 }}>
+            {completenessPresets.map((preset) => {
+              const active = draftMin === preset.min && draftMax === preset.max;
+              return (
+                <Button
+                  key={preset.label}
+                  size="small"
+                  type={active ? "primary" : "default"}
+                  onClick={() => {
+                    if (active) {
+                      setDraftMin(null);
+                      setDraftMax(null);
+                    } else {
+                      setDraftMin(preset.min);
+                      setDraftMax(preset.max);
+                    }
+                  }}
+                >
+                  {preset.label}
+                </Button>
+              );
+            })}
+          </Flex>
+        </div>
+
+        <div>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            自定义百分比范围
+          </Typography.Text>
+          <Flex align="center" gap={8} style={{ marginTop: 6 }}>
+            <InputNumber
+              min={0}
+              max={100}
+              precision={0}
+              placeholder="最小 %"
+              value={draftMin}
+              onChange={(value) => setDraftMin(typeof value === "number" ? value : null)}
+              style={{ flex: 1 }}
+            />
+            <Typography.Text type="secondary">至</Typography.Text>
+            <InputNumber
+              min={0}
+              max={100}
+              precision={0}
+              placeholder="最大 %"
+              value={draftMax}
+              onChange={(value) => setDraftMax(typeof value === "number" ? value : null)}
+              style={{ flex: 1 }}
+            />
+          </Flex>
+        </div>
+
+        <div>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            按缺失项筛选（缺少任一所选项）
+          </Typography.Text>
+          <Select
+            mode="multiple"
+            allowClear
+            maxTagCount="responsive"
+            placeholder="选择缺失项"
+            options={completenessFieldOptions}
+            value={draftMissing}
+            onChange={(values) => setDraftMissing(values)}
+            style={{ width: "100%", marginTop: 6 }}
+          />
+        </div>
+
+        <Space>
+          <Button size="small" type="primary" onClick={handleApply}>
+            筛选
+          </Button>
+          <Button size="small" onClick={onReset}>
+            重置
+          </Button>
+          <Button size="small" type="text" onClick={onClose}>
+            关闭
+          </Button>
+        </Space>
+      </Flex>
+    </div>
+  );
+}
+
 export default function EventPage() {
   const navigate = useNavigate();
-  const platform = isPlatform(useAuthStore((state) => state.user?.role));
+  const role = useAuthStore((state) => state.user?.role);
+  const platform = isPlatform(role);
+  const admin = isAdmin(role);
   const { message, modal } = App.useApp();
 
   const [filters, setFilters] = useQueryStates({
@@ -51,6 +239,10 @@ export default function EventPage() {
     regionName: parseAsString,
     placeName: parseAsString,
     placeAddress: parseAsString,
+    completenessMin: parseAsInteger,
+    completenessMax: parseAsInteger,
+    missingFields: parseAsArrayOf(parseAsStringLiteral(completenessFieldValues)),
+    orderByCompleteness: parseAsStringLiteral(completenessOrderValues),
     currentPage: parseAsInteger.withDefault(1),
     pageSize: parseAsInteger.withDefault(20),
   });
@@ -65,6 +257,10 @@ export default function EventPage() {
       regionName: filters.regionName?.trim() || undefined,
       placeName: filters.placeName?.trim() || undefined,
       placeAddress: filters.placeAddress?.trim() || undefined,
+      completenessMin: filters.completenessMin ?? undefined,
+      completenessMax: filters.completenessMax ?? undefined,
+      missingFields: filters.missingFields?.length ? filters.missingFields : undefined,
+      orderByCompleteness: filters.orderByCompleteness ?? undefined,
     },
     {
       onError: (error: unknown) => {
@@ -211,6 +407,118 @@ export default function EventPage() {
       ),
     },
     {
+      title: "完整度",
+      key: "completeness",
+      width: 140,
+      sorter: true,
+      sortOrder:
+        filters.orderByCompleteness === "asc"
+          ? "ascend"
+          : filters.orderByCompleteness === "desc"
+            ? "descend"
+            : null,
+      filtered:
+        filters.completenessMin != null ||
+        filters.completenessMax != null ||
+        Boolean(filters.missingFields?.length),
+      filterIcon: (filtered: boolean) => (
+        <IconFilter size={14} style={{ color: filtered ? "#1677ff" : undefined }} />
+      ),
+      filterDropdown: ({ visible, confirm, close }) => (
+        <CompletenessFilterDropdown
+          visible={visible}
+          min={filters.completenessMin}
+          max={filters.completenessMax}
+          missingFields={filters.missingFields}
+          onApply={(next) => {
+            void setFilters({ ...next, currentPage: 1 });
+            confirm();
+          }}
+          onReset={() => {
+            void setFilters({
+              completenessMin: null,
+              completenessMax: null,
+              missingFields: null,
+              currentPage: 1,
+            });
+            confirm();
+          }}
+          onClose={close}
+        />
+      ),
+      render: (_, record) => {
+        const completeness = record.completeness;
+        if (!completeness) return "—";
+        const applicableItems = completeness.items.filter((item) => item.applicable);
+        const color = getCompletenessColor(completeness.score);
+
+        return (
+          <Popover
+            title={
+              <Flex justify="space-between" align="center" gap={16}>
+                <span>信息完整度 {completeness.score}%</span>
+                <Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>
+                  {completeness.missing.length
+                    ? `缺少 ${completeness.missing.length} 项`
+                    : "已全部完善"}
+                </Typography.Text>
+              </Flex>
+            }
+            content={
+              <Flex vertical gap={6} style={{ minWidth: 240 }}>
+                {applicableItems.map((item) => {
+                  const label =
+                    item.field === EventCompletenessField.Poster
+                      ? `${EventCompletenessFieldLabel[item.field]}（${item.current ?? 0}/${item.target ?? completeness.posterTarget}）`
+                      : EventCompletenessFieldLabel[item.field];
+                  return (
+                    <Flex key={item.field} justify="space-between" align="center" gap={12}>
+                      <Space size={6}>
+                        {item.completed ? (
+                          <IconCheck size={14} color="#52c41a" />
+                        ) : (
+                          <IconAlertCircle size={14} color="#fa8c16" />
+                        )}
+                        <Typography.Text type={item.completed ? undefined : "warning"}>
+                          {label}
+                        </Typography.Text>
+                      </Space>
+                      <Space size={8}>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          {item.score}/{item.weight}
+                        </Typography.Text>
+                        {!item.completed && (
+                          <Button
+                            type="link"
+                            size="small"
+                            style={{ padding: 0, height: "auto" }}
+                            onClick={() => {
+                              window.open(getCompletenessTargetPath(record.id, item.field, admin));
+                            }}
+                          >
+                            补充
+                          </Button>
+                        )}
+                      </Space>
+                    </Flex>
+                  );
+                })}
+              </Flex>
+            }
+          >
+            <div style={{ cursor: "pointer" }}>
+              <Progress
+                percent={completeness.score}
+                size="small"
+                strokeColor={color}
+                style={{ width: 100, marginBottom: 0 }}
+              />
+            </div>
+          </Popover>
+        );
+      },
+    },
+    {
       title: "规模",
       dataIndex: "scale",
       key: "scale",
@@ -235,11 +543,43 @@ export default function EventPage() {
       ...getColumnSearchProps("placeAddress", "请输入地点地址"),
     },
     {
+      title: "创建时间",
+      key: "createdAt",
+      render: (_, record) =>
+        record.createdAt ? (
+          <Tooltip title={dayjs(record.createdAt).format("YYYY/MM/DD HH:mm:ss")}>
+            <span>{dayjs(record.createdAt).format("YYYY/MM/DD HH:mm")}</span>
+          </Tooltip>
+        ) : (
+          "—"
+        ),
+    },
+    {
+      title: "更新时间",
+      key: "updatedAt",
+      render: (_, record) =>
+        record.updatedAt ? (
+          <Tooltip title={dayjs(record.updatedAt).format("YYYY/MM/DD HH:mm:ss")}>
+            <span>{dayjs(record.updatedAt).format("YYYY/MM/DD HH:mm")}</span>
+          </Tooltip>
+        ) : (
+          "—"
+        ),
+    },
+    {
       title: "操作",
       key: "action",
       fixed: "right",
       render: (_, record) => {
         const menuItems: MenuProps["items"] = [
+          {
+            key: "copy",
+            icon: <IconCopy style={{ width: 14, height: 14 }} />,
+            label: "复制活动",
+            onClick: () => {
+              void navigate(`/dashboard/event/create?copyFrom=${encodeURIComponent(record.id)}`);
+            },
+          },
           {
             key: "refresh",
             disabled: !platform,
@@ -338,12 +678,29 @@ export default function EventPage() {
             total: data?.total,
             current: currentPage,
           }}
-          onChange={(pagination, _filters, _sorter, extra) => {
-            if (extra.action !== "paginate") return;
-            void setFilters({
-              currentPage: pagination.pageSize !== pageSize ? 1 : (pagination.current ?? 1),
-              pageSize: pagination.pageSize ?? pageSize,
-            });
+          onChange={(pagination, _filters, sorter, extra) => {
+            if (extra.action === "paginate") {
+              void setFilters({
+                currentPage: pagination.pageSize !== pageSize ? 1 : (pagination.current ?? 1),
+                pageSize: pagination.pageSize ?? pageSize,
+              });
+              return;
+            }
+            if (extra.action === "sort") {
+              const currentSorter = Array.isArray(sorter) ? sorter[0] : sorter;
+              const nextOrder =
+                currentSorter?.columnKey === "completeness"
+                  ? currentSorter.order === "ascend"
+                    ? "asc"
+                    : currentSorter.order === "descend"
+                      ? "desc"
+                      : null
+                  : null;
+              void setFilters({
+                orderByCompleteness: nextOrder,
+                currentPage: 1,
+              });
+            }
           }}
         />
       </div>

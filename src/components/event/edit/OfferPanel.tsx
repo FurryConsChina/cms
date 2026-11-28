@@ -1,27 +1,29 @@
 import { useState, useEffect, useRef } from "react";
-import useSWR from "swr";
-import { IconArrowUp, IconArrowDown } from "@tabler/icons-react";
+import { useNavigate } from "react-router";
+import useSWR, { useSWRConfig } from "swr";
+import { IconCopy, IconPlus } from "@tabler/icons-react";
 import type { ColumnsType } from "antd/es/table";
 import { apiErrorMessage } from "@/utils/apiError";
 import { toNullable } from "@/utils/form";
 import useUnsavedChangesGuard from "@/hooks/useUnsavedChangesGuard";
 import {
-  Alert,
   App,
   Button,
   Card,
   Col,
   Divider,
-  Modal,
+  Drawer,
   Flex,
   Form,
   Input,
   InputNumber,
   Row,
+  Segmented,
   Select,
   Space,
-  Table,
+  Switch,
   Tag,
+  Typography,
 } from "antd";
 import { BenefitAPI, OfferAPI, offerSchema, toOfferInput } from "@/api/cms/offer";
 import type { Benefit, Offer } from "@/types/participant";
@@ -32,9 +34,11 @@ import { IsoDateTimeInput, IsoDateTimeListInput } from "@/components/common/Fiel
 import { toOptions } from "@/consts/labels";
 import { publishStatusLabels } from "@/consts/publishStatus";
 import type { PublishStatus } from "@/types/publishStatus";
+import BenefitPanel from "./BenefitPanel";
+import SortableTable from "./SortableTable";
 
 const availability = { upcoming: "待售", onSale: "售卖中", soldOut: "售罄", ended: "已结束" };
-const availabilityColors = {
+const availabilityColors: Record<Offer["availability"], string> = {
   upcoming: "blue",
   onSale: "green",
   soldOut: "orange",
@@ -49,10 +53,65 @@ const currencies = [
   { value: "EUR", label: "欧元（EUR）" },
 ];
 
-export default function EventOfferPanel({ eventId }: { eventId: string }) {
+export default function EventOfferPanel({
+  eventId,
+  initialView = "offers",
+}: {
+  eventId: string;
+  initialView?: "offers" | "benefits";
+}) {
+  const navigate = useNavigate();
+  const [view, setView] = useState<"offers" | "benefits">(initialView);
+  useEffect(() => {
+    setView(initialView);
+  }, [initialView]);
+
+  const { data: offerCount } = useSWR<List<Offer>, Error>(["offer-total", eventId], () =>
+    OfferAPI.list({ eventId, current: 1, pageSize: 1 }),
+  );
+  const { data: benefitCount } = useSWR<List<Benefit>, Error>(["benefit-total", eventId], () =>
+    BenefitAPI.list({ eventId, current: 1, pageSize: 1 }),
+  );
+
+  const handleViewChange = (next: "offers" | "benefits") => {
+    setView(next);
+    const target = `/dashboard/event/${eventId}/${next}`;
+    Promise.resolve(navigate(target, { replace: true })).catch(() => undefined);
+  };
+
+  return (
+    <DefaultContainer className="space-y-4">
+      <Flex justify="space-between" align="center" wrap gap={12}>
+        <Segmented<"offers" | "benefits">
+          value={view}
+          onChange={handleViewChange}
+          options={[
+            {
+              value: "offers",
+              label: `票档列表${offerCount ? ` (${offerCount.total})` : ""}`,
+            },
+            {
+              value: "benefits",
+              label: `票档权益库${benefitCount ? ` (${benefitCount.total})` : ""}`,
+            },
+          ]}
+        />
+      </Flex>
+
+      {view === "benefits" ? (
+        <BenefitPanel eventId={eventId} embedded />
+      ) : (
+        <OfferListView eventId={eventId} />
+      )}
+    </DefaultContainer>
+  );
+}
+
+function OfferListView({ eventId }: { eventId: string }) {
   const [status, setStatus] = useState<Offer["availability"]>();
   const [publishStatus, setPublishStatus] = useState<PublishStatus>();
   const { message, modal } = App.useApp();
+  const { mutate: mutateGlobal } = useSWRConfig();
   const [current, setCurrent] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   useEffect(() => {
@@ -75,21 +134,35 @@ export default function EventOfferPanel({ eventId }: { eventId: string }) {
   const [dirty, setDirty] = useState(false);
   const [openingId, setOpeningId] = useState<string>();
   const [sorting, setSorting] = useState(false);
+  const [updatingId, setUpdatingId] = useState<string>();
+  const [publishingAll, setPublishingAll] = useState(false);
   const [form] = Form.useForm();
   const { confirmationModal } = useUnsavedChangesGuard({
     dirty: opened && (dirty || form.isFieldsTouched()),
     busy: saving || submitting.current,
   });
+
+  const revalidateRelated = async () => {
+    await Promise.all([
+      mutate(),
+      mutateGlobal(["offer-total", eventId]),
+      mutateGlobal(["event-tab-summary", eventId]),
+    ]);
+  };
+
   const refresh = () => {
     mutate().catch((error: unknown) => {
       message.error(apiErrorMessage(error));
     });
   };
-  const fill = (record?: Offer) => {
+
+  const fill = (record?: Offer, duplicate = false) => {
     form.resetFields();
     const values = record
       ? {
           ...toOfferInput(record),
+          name: duplicate ? `${record.name}（副本）` : record.name,
+          publishStatus: duplicate ? ("draft" as const) : record.publishStatus,
           benefits: record.benefitLinks.map((v) => ({
             benefitId: v.benefitId,
             quantity: v.quantity,
@@ -98,8 +171,8 @@ export default function EventOfferPanel({ eventId }: { eventId: string }) {
         }
       : {
           eventId,
-          availability: "upcoming",
-          publishStatus: "draft",
+          availability: "upcoming" as const,
+          publishStatus: "published" as const,
           currency: "CNY",
           sortOrder: data?.total ?? 0,
           price: null,
@@ -108,17 +181,18 @@ export default function EventOfferPanel({ eventId }: { eventId: string }) {
         };
     form.setFieldsValue(values);
     form.setFields(Object.keys(values).map((name) => ({ name, touched: false })));
-    setEditing(record);
+    setEditing(duplicate ? undefined : record);
     setDirty(false);
   };
-  const open = async (record?: Offer) => {
+
+  const open = async (record?: Offer, duplicate = false) => {
     try {
       setOpeningId(record?.id);
-      const total =
-        !record && (status || publishStatus)
-          ? (await OfferAPI.list({ eventId, current: 1, pageSize: 1 })).total
-          : undefined;
-      fill(record);
+      const needsTotal = (!record || duplicate) && (status || publishStatus || duplicate);
+      const total = needsTotal
+        ? (await OfferAPI.list({ eventId, current: 1, pageSize: 1 })).total
+        : undefined;
+      fill(record, duplicate);
       if (total !== undefined) form.setFieldValue("sortOrder", total);
       setOpened(true);
     } catch (error) {
@@ -127,6 +201,7 @@ export default function EventOfferPanel({ eventId }: { eventId: string }) {
       setOpeningId(undefined);
     }
   };
+
   const close = () => {
     if (submitting.current) return;
     if (!dirty && !form.isFieldsTouched()) return setOpened(false);
@@ -138,6 +213,7 @@ export default function EventOfferPanel({ eventId }: { eventId: string }) {
       onOk: () => setOpened(false),
     });
   };
+
   const submit = async (values: Record<string, unknown>) => {
     if (submitting.current) return;
     const parsed = offerSchema.safeParse(toNullable(values));
@@ -153,15 +229,10 @@ export default function EventOfferPanel({ eventId }: { eventId: string }) {
     submitting.current = true;
     setSaving(true);
     try {
-      const saved = await OfferAPI.save(editing?.id, parsed.data);
-      await mutate();
-      if (editing) {
-        message.success("已保存");
-        setOpened(false);
-      } else {
-        fill(saved);
-        message.success("已创建，可以继续补充内容");
-      }
+      await OfferAPI.save(editing?.id, parsed.data);
+      await revalidateRelated();
+      message.success(editing ? "已保存" : "已创建");
+      setOpened(false);
     } catch (error) {
       message.error(apiErrorMessage(error));
     } finally {
@@ -169,121 +240,195 @@ export default function EventOfferPanel({ eventId }: { eventId: string }) {
       setSaving(false);
     }
   };
+
   const records = data?.records ?? [];
-  const reorder: ((record: Offer, sortOrder: number) => Promise<Offer>) | undefined =
-    status || publishStatus
-      ? undefined
-      : (record, sortOrder) => OfferAPI.save(record.id, { ...toOfferInput(record), sortOrder });
-  const move = async (index: number, offset: -1 | 1) => {
-    if (!reorder) return;
-    const next = [...records];
-    [next[index], next[index + offset]] = [next[index + offset], next[index]];
+  const draftRecords = records.filter((item) => item.publishStatus === "draft");
+  const canReorder = !status && !publishStatus;
+
+  const handleReorder = async (next: Offer[]) => {
     const base = (current - 1) * pageSize;
     setSorting(true);
     try {
-      for (const [i, record] of next.entries()) {
-        if (record.sortOrder !== base + i) await reorder(record, base + i);
+      for (const [index, record] of next.entries()) {
+        if (record.sortOrder !== base + index) {
+          await OfferAPI.save(record.id, { ...toOfferInput(record), sortOrder: base + index });
+        }
       }
+      message.success("排序已更新");
     } catch (error) {
       message.error(apiErrorMessage(error));
     } finally {
       setSorting(false);
-      await mutate();
+      await revalidateRelated();
     }
   };
+
+  const patchOfferInline = async (
+    record: Offer,
+    patch: Partial<Pick<Offer, "publishStatus" | "availability">>,
+    successText: string,
+  ) => {
+    setUpdatingId(record.id);
+    try {
+      await OfferAPI.save(record.id, { ...toOfferInput(record), ...patch });
+      message.success(successText);
+      await revalidateRelated();
+    } catch (error) {
+      message.error(apiErrorMessage(error));
+    } finally {
+      setUpdatingId(undefined);
+    }
+  };
+
+  const publishAllDrafts = async () => {
+    setPublishingAll(true);
+    try {
+      const { records: allDrafts } = await OfferAPI.list({
+        eventId,
+        publishStatus: "draft",
+        current: 1,
+        pageSize: 100,
+      });
+      if (!allDrafts.length) {
+        message.info("当前没有草稿票档");
+        return;
+      }
+      for (const record of allDrafts) {
+        await OfferAPI.save(record.id, { ...toOfferInput(record), publishStatus: "published" });
+      }
+      message.success(`已发布 ${allDrafts.length} 个草稿票档`);
+      await revalidateRelated();
+    } catch (error) {
+      message.error(apiErrorMessage(error));
+    } finally {
+      setPublishingAll(false);
+    }
+  };
+
   const columns: ColumnsType<Offer> = [
-    ...(reorder
-      ? [
-          {
-            title: "顺序",
-            key: "order",
-            width: 90,
-            render: (_: unknown, _record: Offer, index: number) => (
-              <Space.Compact>
-                <Button
-                  size="small"
-                  aria-label="上移"
-                  disabled={sorting || index === 0}
-                  icon=<IconArrowUp size={14} />
-                  onClick={() => {
-                    move(index, -1).catch((error: unknown) => {
-                      message.error(apiErrorMessage(error));
-                    });
-                  }}
-                />
-                <Button
-                  size="small"
-                  aria-label="下移"
-                  disabled={sorting || index === records.length - 1}
-                  icon=<IconArrowDown size={14} />
-                  onClick={() => {
-                    move(index, 1).catch((error: unknown) => {
-                      message.error(apiErrorMessage(error));
-                    });
-                  }}
-                />
-              </Space.Compact>
-            ),
-          },
-        ]
-      : []),
-    { title: "票档", dataIndex: "name" },
-    { title: "价格", render: (_, v) => (v.price == null ? "待公布" : `${v.price} ${v.currency}`) },
+    {
+      title: "票档",
+      dataIndex: "name",
+      render: (name: string, record) => (
+        <div>
+          <Typography.Text strong>{name}</Typography.Text>
+          {record.priceNote && (
+            <Typography.Text type="secondary" style={{ display: "block", fontSize: 12 }}>
+              {record.priceNote}
+            </Typography.Text>
+          )}
+        </div>
+      ),
+    },
+    {
+      title: "价格",
+      width: 120,
+      render: (_, v) => (v.price == null ? "待公布" : `${v.price} ${v.currency}`),
+    },
     {
       title: "售卖状态",
       key: "availability",
+      width: 130,
       filters: Object.entries(availability).map(([value, text]) => ({ value, text })),
       filterMultiple: false,
       filteredValue: status ? [status] : null,
-      render: (_, v) => (
-        <Tag color={availabilityColors[v.availability]}>{availability[v.availability]}</Tag>
+      render: (_, record) => (
+        <Select<Offer["availability"]>
+          size="small"
+          variant="borderless"
+          value={record.availability}
+          loading={updatingId === record.id}
+          disabled={updatingId === record.id}
+          style={{ width: 104 }}
+          popupMatchSelectWidth={false}
+          options={Object.entries(availability).map(([value, label]) => ({
+            value: value as Offer["availability"],
+            label: <Tag color={availabilityColors[value as Offer["availability"]]}>{label}</Tag>,
+          }))}
+          labelRender={({ value }) => {
+            const key = value as Offer["availability"];
+            return <Tag color={availabilityColors[key]}>{availability[key]}</Tag>;
+          }}
+          onChange={(nextAvailability) => {
+            patchOfferInline(
+              record,
+              { availability: nextAvailability },
+              `售卖状态已改为${availability[nextAvailability]}`,
+            ).catch((error: unknown) => message.error(apiErrorMessage(error)));
+          }}
+        />
       ),
     },
     {
       title: "发布状态",
       key: "publishStatus",
+      width: 110,
       filters: Object.entries(publishStatusLabels).map(([value, text]) => ({ value, text })),
       filterMultiple: false,
       filteredValue: publishStatus ? [publishStatus] : null,
-      render: (_, v) => (
-        <Tag color={v.publishStatus === "published" ? "green" : "default"}>
-          {publishStatusLabels[v.publishStatus]}
-        </Tag>
+      render: (_, record) => (
+        <Switch
+          size="small"
+          checked={record.publishStatus === "published"}
+          loading={updatingId === record.id}
+          checkedChildren="已发布"
+          unCheckedChildren="草稿"
+          onChange={(checked) => {
+            patchOfferInline(
+              record,
+              { publishStatus: checked ? "published" : "draft" },
+              checked ? "已发布" : "已设为草稿",
+            ).catch((error: unknown) => message.error(apiErrorMessage(error)));
+          }}
+        />
       ),
     },
     {
       title: "包含权益",
       render: (_, v) =>
-        v.benefitLinks.length
-          ? v.benefitLinks
-              .map(
-                (link) =>
-                  `${link.benefit?.name ?? "权益"}${link.quantity && link.quantity > 1 ? ` ×${link.quantity}` : ""}`,
-              )
-              .join("、")
-          : "—",
+        v.benefitLinks.length ? (
+          <Flex wrap gap={4}>
+            {v.benefitLinks.map((link) => (
+              <Tag key={link.benefitId} style={{ marginInlineEnd: 0 }}>
+                {link.benefit?.name ?? "权益"}
+                {link.quantity && link.quantity > 1 ? ` ×${link.quantity}` : ""}
+              </Tag>
+            ))}
+          </Flex>
+        ) : (
+          "—"
+        ),
     },
     {
       title: "操作",
       key: "actions",
+      width: 200,
       render: (_, record) => (
-        <Space wrap>
-          <Button loading={openingId === record.id} onClick={() => open(record)}>
+        <Space size={6} wrap>
+          <Button size="small" loading={openingId === record.id} onClick={() => void open(record)}>
             编辑
           </Button>
-
           <Button
+            size="small"
+            icon={<IconCopy size={13} />}
+            loading={openingId === record.id}
+            onClick={() => void open(record, true)}
+          >
+            复制
+          </Button>
+          <Button
+            size="small"
             danger
             onClick={() =>
               modal.confirm({
-                title: "确认删除这条记录？",
-                content: "删除后将不再展示。如果其他内容引用了这条记录，删除会失败。",
+                title: "确认删除这条票档？",
+                content: "删除后将不再展示。",
                 okButtonProps: { danger: true },
                 onOk: async () => {
                   try {
                     await OfferAPI.delete(record.id);
                     message.success("已删除");
-                    await mutate();
+                    await revalidateRelated();
                   } catch (error) {
                     message.error(apiErrorMessage(error));
                     throw error;
@@ -298,20 +443,33 @@ export default function EventOfferPanel({ eventId }: { eventId: string }) {
       ),
     },
   ];
+
   return (
-    <DefaultContainer className="space-y-4">
+    <div className="space-y-4">
       {confirmationModal}
-      <Flex justify="flex-end" align="center" wrap gap={12}>
-        <Space>
-          <Button onClick={refresh}>刷新</Button>
-          <Button type="primary" onClick={() => open()}>
-            新建票档
+      <Flex justify="flex-end" align="center" wrap gap={8}>
+        {draftRecords.length > 0 && (
+          <Button
+            loading={publishingAll}
+            onClick={() => {
+              publishAllDrafts().catch((error: unknown) => message.error(apiErrorMessage(error)));
+            }}
+          >
+            一键发布全部草稿
           </Button>
-        </Space>
+        )}
+        <Button onClick={refresh}>刷新</Button>
+        <Button type="primary" onClick={() => void open()}>
+          新建票档
+        </Button>
       </Flex>
 
-      <Table
-        rowKey="id"
+      <SortableTable<Offer>
+        sortable={canReorder}
+        sortDisabled={sorting}
+        onReorder={(next) => {
+          handleReorder(next).catch((error: unknown) => message.error(apiErrorMessage(error)));
+        }}
         columns={columns}
         dataSource={records}
         loading={isLoading || sorting}
@@ -332,35 +490,37 @@ export default function EventOfferPanel({ eventId }: { eventId: string }) {
           },
         }}
       />
-      <Modal
+
+      <Drawer
         title={editing ? "编辑票档" : "新建票档"}
         open={opened}
-        onCancel={close}
-        centered
-        width={760}
+        onClose={close}
+        size={680}
         destroyOnHidden
-        footer=<Flex justify="flex-end" gap={8}>
-          <Button onClick={close} disabled={saving}>
-            {editing ? "关闭" : "取消"}
-          </Button>
-          <Button type="primary" loading={saving} onClick={() => form.submit()}>
-            {editing ? "保存" : "创建"}
-          </Button>
-        </Flex>
+        footer={
+          <Flex justify="flex-end" gap={8}>
+            <Button onClick={close} disabled={saving}>
+              取消
+            </Button>
+            <Button type="primary" loading={saving} onClick={() => form.submit()}>
+              {editing ? "保存" : "创建"}
+            </Button>
+          </Flex>
+        }
       >
-        <>
-          <Form
-            form={form}
-            layout="vertical"
-            onFinish={submit}
-            onValuesChange={() => setDirty(true)}
-            scrollToFirstError
-          >
-            <OfferFields eventId={eventId} showPublishStatus />
-          </Form>
-        </>
-      </Modal>
-    </DefaultContainer>
+        <Form
+          form={form}
+          layout="vertical"
+          onFinish={(values: Record<string, unknown>) => {
+            submit(values).catch((error: unknown) => message.error(apiErrorMessage(error)));
+          }}
+          onValuesChange={() => setDirty(true)}
+          scrollToFirstError
+        >
+          <OfferFields eventId={eventId} showPublishStatus />
+        </Form>
+      </Drawer>
+    </div>
   );
 }
 
@@ -372,6 +532,10 @@ export function OfferFields({
   showPublishStatus?: boolean;
 }) {
   const { message } = App.useApp();
+  const { mutate: mutateGlobal } = useSWRConfig();
+  const [quickBenefitName, setQuickBenefitName] = useState("");
+  const [creatingBenefit, setCreatingBenefit] = useState(false);
+
   const handleBenefitsError = (error: Error) => {
     message.error(apiErrorMessage(error, "权益加载失败，请刷新后重试"));
   };
@@ -380,6 +544,37 @@ export function OfferFields({
     () => BenefitAPI.list({ eventId, current: 1, pageSize: 100 }),
     { onError: handleBenefitsError, shouldRetryOnError: false },
   );
+
+  const handleQuickCreateBenefit = async (
+    addBenefit: (value: { benefitId: string; quantity: number }) => void,
+  ) => {
+    const trimmed = quickBenefitName.trim();
+    if (!trimmed || creatingBenefit) return;
+    setCreatingBenefit(true);
+    try {
+      const created = await BenefitAPI.save(undefined, {
+        eventId,
+        name: trimmed,
+        publishStatus: "published",
+        sortOrder: data?.total ?? 0,
+      });
+      await Promise.all([
+        mutate(),
+        mutateGlobal(["benefit-total", eventId]),
+        mutateGlobal(
+          (key: unknown) => Array.isArray(key) && key[0] === "benefits" && key[1] === eventId,
+        ),
+      ]);
+      addBenefit({ benefitId: created.id, quantity: 1 });
+      setQuickBenefitName("");
+      message.success(`已创建并添加权益“${created.name}”`);
+    } catch (error) {
+      message.error(apiErrorMessage(error));
+    } finally {
+      setCreatingBenefit(false);
+    }
+  };
+
   return (
     <>
       <Form.Item name="eventId" hidden>
@@ -389,7 +584,7 @@ export function OfferFields({
         <InputNumber />
       </Form.Item>
       <Row gutter={16}>
-        <Col xs={24} sm={showPublishStatus ? 12 : 24}>
+        <Col xs={24} sm={showPublishStatus ? 14 : 24}>
           <Form.Item
             label="票档名称"
             name="name"
@@ -399,7 +594,7 @@ export function OfferFields({
           </Form.Item>
         </Col>
         {showPublishStatus && (
-          <Col xs={24} sm={12}>
+          <Col xs={24} sm={10}>
             <Form.Item
               label="发布状态"
               name="publishStatus"
@@ -410,9 +605,6 @@ export function OfferFields({
           </Col>
         )}
       </Row>
-      <Form.Item label="描述" name="description">
-        <Input.TextArea autoSize={{ minRows: 2 }} />
-      </Form.Item>
       <Row gutter={16}>
         <Col xs={24} sm={12}>
           <Form.Item label="价格">
@@ -424,7 +616,7 @@ export function OfferFields({
               >
                 <Select
                   placeholder="选择币种"
-                  style={{ width: 160, flexShrink: 0 }}
+                  style={{ width: 148, flexShrink: 0 }}
                   options={currencies}
                 />
               </Form.Item>
@@ -447,6 +639,11 @@ export function OfferFields({
       <Form.Item label="价格说明" name="priceNote">
         <Input placeholder="例如 早鸟价，限前 100 名" />
       </Form.Item>
+      <Form.Item label="描述" name="description">
+        <Input.TextArea autoSize={{ minRows: 2 }} placeholder="选填，补充票档说明" />
+      </Form.Item>
+
+      <Divider titlePlacement="start">售票与入场时间</Divider>
       <Row gutter={16}>
         <Col xs={24} sm={12}>
           <Form.Item label="开始售票" name="saleStartAt">
@@ -462,6 +659,7 @@ export function OfferFields({
       <Form.Item label="可入场时间" name="admissionDates" extra="留空表示不限入场时间">
         <IsoDateTimeListInput />
       </Form.Item>
+
       <Divider titlePlacement="start">包含的权益</Divider>
       {error && (
         <Button
@@ -471,16 +669,8 @@ export function OfferFields({
             mutate().catch((error: unknown) => message.error(apiErrorMessage(error)));
           }}
         >
-          重试
+          重试加载权益
         </Button>
-      )}
-      {data && !data.records.length && (
-        <Alert
-          type="info"
-          showIcon
-          title="这个活动还没有权益。请先在「权益」标签页中添加。"
-          className="mb-2"
-        />
       )}
       <Form.List name="benefits">
         {(fields, { add, remove }) => (
@@ -496,7 +686,7 @@ export function OfferFields({
                     <BenefitSelector eventId={eventId} />
                   </Form.Item>
                   <Form.Item name={[field.name, "quantity"]} style={{ marginBottom: 0 }}>
-                    <InputNumber min={1} precision={0} prefix="×" style={{ width: 100 }} />
+                    <InputNumber min={1} precision={0} prefix="×" style={{ width: 96 }} />
                   </Form.Item>
                   <Button danger type="text" onClick={() => remove(field.name)}>
                     移除
@@ -513,8 +703,28 @@ export function OfferFields({
               disabled={!data?.records.length}
               onClick={() => add({ quantity: 1 })}
             >
-              添加权益
+              {data?.records.length ? "从权益库添加" : "权益库暂无权益，可在下方直接快速新建"}
             </Button>
+            <Space.Compact block style={{ marginTop: 8 }}>
+              <Input
+                value={quickBenefitName}
+                placeholder="找不到权益？输入名称快速新建并添加到此票档"
+                disabled={creatingBenefit}
+                onChange={(event) => setQuickBenefitName(event.target.value)}
+                onPressEnter={(event) => {
+                  event.preventDefault();
+                  void handleQuickCreateBenefit(add);
+                }}
+              />
+              <Button
+                icon={<IconPlus size={14} />}
+                loading={creatingBenefit}
+                disabled={!quickBenefitName.trim()}
+                onClick={() => void handleQuickCreateBenefit(add)}
+              >
+                新建并添加
+              </Button>
+            </Space.Compact>
           </div>
         )}
       </Form.List>

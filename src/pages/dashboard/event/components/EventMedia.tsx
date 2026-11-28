@@ -1,11 +1,21 @@
 import { useRef, useState } from "react";
-import { Button, Card, Flex, Form, Input, Typography } from "antd";
+import { Button, Card, Flex, Form, Input, Tag, Typography } from "antd";
 import { IconArrowDown, IconArrowUp, IconPlus, IconTrash } from "@tabler/icons-react";
 import type { MediaBinding } from "@/types/media";
 import styles from "./EventMedia.module.css";
 import UploadImage from "@/components/media/UploadImage";
 
 const imageHint = "支持 JPEG、PNG、WebP、GIF、AVIF 和 BMP，最大 50 MB。";
+
+const posterTitlePresets = [
+  "票务信息",
+  "活动日程",
+  "嘉宾阵容",
+  "摊位信息",
+  "周边特典",
+  "场馆与交通",
+  "参展须知",
+] as const;
 
 export default function EventMedia({
   disabled,
@@ -15,6 +25,7 @@ export default function EventMedia({
   onBusyChange: (busy: boolean) => void;
 }) {
   const form = Form.useFormInstance();
+  const posters = Form.useWatch("poster", form) as Array<{ title?: string | null }> | undefined;
   const busyUploads = useRef(new Set<string | number>());
   const [busy, setBusy] = useState(false);
   const updateBusy = (key: string | number, next: boolean) => {
@@ -113,7 +124,40 @@ export default function EventMedia({
                       </Form.Item>
                     </div>
                     <div className="min-w-0">
-                      <Form.Item label="标题" name={[field.name, "title"]}>
+                      <Form.Item
+                        label="标题"
+                        name={[field.name, "title"]}
+                        extra={
+                          <Flex wrap gap={6} style={{ marginTop: 8 }}>
+                            {posterTitlePresets.map((preset) => {
+                              const active = posters?.[field.name]?.title === preset;
+                              return (
+                                <Tag
+                                  key={preset}
+                                  color={active ? "blue" : undefined}
+                                  style={{
+                                    marginInlineEnd: 0,
+                                    cursor: disabled ? "not-allowed" : "pointer",
+                                    userSelect: "none",
+                                  }}
+                                  onClick={() => {
+                                    if (disabled) return;
+                                    form.setFields([
+                                      {
+                                        name: ["poster", field.name, "title"],
+                                        value: preset,
+                                        touched: true,
+                                      },
+                                    ]);
+                                  }}
+                                >
+                                  {preset}
+                                </Tag>
+                              );
+                            })}
+                          </Flex>
+                        }
+                      >
                         <Input disabled={disabled} placeholder="选填" />
                       </Form.Item>
                       <Form.Item

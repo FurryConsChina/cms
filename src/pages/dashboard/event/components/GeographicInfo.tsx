@@ -16,6 +16,7 @@ import { useRef, useState } from "react";
 interface GeographicInfoProps {
   form: FormInstance;
   event?: EventItem;
+  initialPlace?: Place | null;
   selectedRegion?: Region;
   setSelectedRegion: (region?: Region) => void;
 }
@@ -23,6 +24,7 @@ interface GeographicInfoProps {
 export default function GeographicInfo({
   form,
   event,
+  initialPlace,
   selectedRegion,
   setSelectedRegion,
 }: GeographicInfoProps) {
@@ -124,7 +126,7 @@ export default function GeographicInfo({
               key={`${selectedRegion?.id ?? ""}:${createdPlace?.id ?? ""}`}
               ref={placeSelector}
               regionId={selectedRegion?.id}
-              selectedOption={createdPlace ?? event?.place}
+              selectedOption={createdPlace ?? event?.place ?? initialPlace}
             />
           </Form.Item>
         </Col>

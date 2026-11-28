@@ -23,7 +23,7 @@ export const participantSchema = z
     gallery: z.array(mediaBindingSchema).optional(),
   })
   .refine((v) => Boolean(v.profileId) !== Boolean(v.organizationId), {
-    message: "请选择参加的主体资料或组织",
+    message: "请选择嘉宾 / 品牌或展会主办方",
     path: ["profileId"],
   });
 
