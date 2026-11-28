@@ -7,6 +7,7 @@ import DefaultContainer from "@/components/layout/Container";
 
 import useSWR, { useSWRConfig } from "swr";
 import { type ColumnsType } from "antd/es/table";
+import type { SortOrder } from "antd/es/table/interface";
 import { apiErrorMessage } from "@/utils/apiError";
 import TableFilterDropdown from "@/components/common/TableFilterDropdown";
 import { PlaceAPI } from "@/api/cms/place";
@@ -23,8 +24,9 @@ export default function PlacePage() {
   const { mutate: invalidateCache } = useSWRConfig();
   const [current, setCurrent] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [eventCountSort, setEventCountSort] = useState<SortOrder>(null);
   const { data, isLoading, mutate } = useSWR(
-    ["places", search, regionId, kind, current, pageSize],
+    ["places", search, regionId, kind, eventCountSort, current, pageSize],
     () =>
       PlaceAPI.list({
         current,
@@ -32,6 +34,9 @@ export default function PlacePage() {
         name: search || undefined,
         regionId: regionId || undefined,
         kind,
+        sortBy: eventCountSort ? "eventCount" : undefined,
+        sortOrder:
+          eventCountSort === "ascend" ? "asc" : eventCountSort === "descend" ? "desc" : undefined,
       }),
     {
       onError: (error: unknown) => {
@@ -76,6 +81,14 @@ export default function PlacePage() {
     {
       title: "坐标",
       render: (_, v) => (v.latitude == null ? "未设置" : `${v.latitude}, ${v.longitude}`),
+    },
+    {
+      title: "关联活动数",
+      dataIndex: "eventCount",
+      key: "eventCount",
+      sorter: true,
+      sortOrder: eventCountSort,
+      render: (value: number | undefined) => value ?? 0,
     },
     {
       title: "操作",
@@ -142,10 +155,14 @@ export default function PlacePage() {
         dataSource={records}
         loading={isLoading}
         scroll={{ x: "max-content" }}
-        onChange={(pagination, values, _sorter, extra) => {
+        onChange={(pagination, values, sorter, extra) => {
+          const activeSorter = Array.isArray(sorter) ? sorter[0] : sorter;
           setSearch((values.name?.[0] as string | undefined)?.trim() ?? "");
           setKind(values.kind?.[0] as Place["kind"] | undefined);
           setRegionId((values.regionId?.[0] as string | undefined) ?? null);
+          setEventCountSort(
+            activeSorter?.columnKey === "eventCount" ? (activeSorter.order ?? null) : null,
+          );
           setCurrent(
             extra.action === "paginate" && pagination.pageSize === pageSize
               ? (pagination.current ?? 1)
@@ -185,6 +202,7 @@ export default function PlacePage() {
               message.info("该地点没有可转移的活动");
             } else {
               message.success(`已转移 ${transferredCount} 个活动`);
+              void mutate();
             }
             invalidateCache(
               (key) =>
