@@ -14,6 +14,7 @@ import {
   IconAlertCircle,
   IconCheck,
   IconCirclePlus,
+  IconCopy,
   IconEdit,
   IconFilter,
   IconLink,
@@ -571,6 +572,14 @@ export default function EventPage() {
       fixed: "right",
       render: (_, record) => {
         const menuItems: MenuProps["items"] = [
+          {
+            key: "copy",
+            icon: <IconCopy style={{ width: 14, height: 14 }} />,
+            label: "复制活动",
+            onClick: () => {
+              void navigate(`/dashboard/event/create?copyFrom=${encodeURIComponent(record.id)}`);
+            },
+          },
           {
             key: "refresh",
             disabled: !platform,

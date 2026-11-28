@@ -102,11 +102,14 @@ export class EventAPI {
     return { ...res.data, records: res.data.records.map((event) => toEventItem(event)) };
   }
 
-  static async getEventDetail(params: { id: string }) {
+  static async getEventDetail(params: { id: string }, options?: { includeMedia?: boolean }) {
     const res = await Axios.get<EventResponse>(`/cms/event/detail/${params.id}`);
 
     if (!res.data) throw new Error("展会不存在或已被删除");
-    const usages = await getMediaUsages({ entityType: "event", entityId: params.id });
+    const usages =
+      options?.includeMedia === false
+        ? []
+        : await getMediaUsages({ entityType: "event", entityId: params.id });
     return toEventItem(res.data, usages);
   }
 
