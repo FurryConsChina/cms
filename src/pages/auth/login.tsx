@@ -136,7 +136,7 @@ export default function Auth() {
                 <Alert
                   type="info"
                   showIcon
-                  title="由于最近攻击频发，我们将自助注册改为了人工审核，请您加入 QQ群 1017445302 联系群主开通账户。"
+                  title="由于最近攻击频发，我们将自助注册改为了人工审核，因此新账户注册后将默认禁用。请在注册后加入 QQ群 1017445302 联系群主开通账户，感谢您的支持与配合。"
                   style={{ marginBottom: 12 }}
                 />
               )}
