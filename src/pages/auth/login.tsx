@@ -131,7 +131,8 @@ export default function Auth() {
                 ]}
               />
 
-              {registeredPendingApproval && currentSegment === "login" && (
+              {(currentSegment === "register" ||
+                (registeredPendingApproval && currentSegment === "login")) && (
                 <Alert
                   type="info"
                   showIcon
