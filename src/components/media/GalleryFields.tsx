@@ -1,19 +1,184 @@
+import { useEffect } from "react";
 import { Button, Flex, Form, Input, Space, Typography } from "antd";
-import { IconArrowDown, IconArrowUp, IconPhotoPlus, IconTrash } from "@tabler/icons-react";
-import MediaPicker from "@/components/media/MediaPicker";
+import {
+  IconArrowDown,
+  IconArrowUp,
+  IconPhotoPlus,
+  IconPlus,
+  IconTrash,
+} from "@tabler/icons-react";
+import UploadImage from "@/components/media/UploadImage";
 import type { MediaBinding } from "@/types/media";
+
+function GalleryUploadField({
+  listName,
+  fieldName,
+  fieldKey,
+  label,
+  previewWidth,
+  previewHeight,
+  disabled,
+  onBusyChange,
+}: {
+  listName: string;
+  fieldName: number;
+  fieldKey: number;
+  label: string;
+  previewWidth: number | string;
+  previewHeight?: number;
+  disabled?: boolean;
+  onBusyChange?: (key: string, busy: boolean) => void;
+}) {
+  const form = Form.useFormInstance();
+  const busyKey = `${listName}-${fieldKey}`;
+  useEffect(() => () => onBusyChange?.(busyKey, false), [busyKey, onBusyChange]);
+
+  return (
+    <>
+      <Form.Item
+        name={[fieldName, "mediaAssetId"]}
+        style={{ marginBottom: 0 }}
+        rules={[{ required: true, message: `请上传${label}` }]}
+        getValueProps={(mediaAssetId: string | undefined) => ({
+          value: mediaAssetId
+            ? {
+                mediaAssetId,
+                url: form.getFieldValue([listName, fieldName, "url"]) as string | undefined,
+              }
+            : null,
+        })}
+        getValueFromEvent={(asset: MediaBinding | null) => {
+          form.setFieldValue([listName, fieldName, "url"], asset?.url);
+          return asset?.mediaAssetId;
+        }}
+      >
+        <UploadImage
+          label={label}
+          previewWidth={previewWidth}
+          previewHeight={previewHeight}
+          disabled={disabled}
+          onBusyChange={(next) => onBusyChange?.(busyKey, next)}
+        />
+      </Form.Item>
+      <Form.Item name={[fieldName, "url"]} hidden>
+        <Input />
+      </Form.Item>
+    </>
+  );
+}
 
 export default function GalleryFields({
   name,
   label,
+  layout = "grid",
   onBusyChange,
   disabled,
 }: {
   name: string;
   label: string;
+  layout?: "grid" | "list";
   onBusyChange?: (key: string, busy: boolean) => void;
   disabled?: boolean;
 }) {
+  if (layout === "list") {
+    return (
+      <Form.List name={name}>
+        {(fields, { add, remove, move }) => (
+          <div className="my-4 space-y-3">
+            <Flex justify="space-between" align="center">
+              <Typography.Text strong>
+                {label}
+                {fields.length > 0 ? ` (${fields.length})` : ""}
+              </Typography.Text>
+              <Button
+                size="small"
+                icon={<IconPlus size={14} />}
+                disabled={disabled}
+                onClick={() => add({})}
+              >
+                添加{label}
+              </Button>
+            </Flex>
+            {fields.map((field, index) => (
+              <div key={field.key} className="space-y-3 border-t border-slate-200 pt-3">
+                <Flex justify="space-between" align="center" gap={8}>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {label} {index + 1}
+                  </Typography.Text>
+                  <Space size={2}>
+                    <Button
+                      type="text"
+                      size="small"
+                      aria-label={`上移${label} ${index + 1}`}
+                      icon={<IconArrowUp size={15} />}
+                      disabled={disabled || !index}
+                      onClick={() => move(index, index - 1)}
+                    />
+                    <Button
+                      type="text"
+                      size="small"
+                      aria-label={`下移${label} ${index + 1}`}
+                      icon={<IconArrowDown size={15} />}
+                      disabled={disabled || index === fields.length - 1}
+                      onClick={() => move(index, index + 1)}
+                    />
+                    <Button
+                      type="text"
+                      size="small"
+                      danger
+                      aria-label={`移除${label} ${index + 1}`}
+                      icon={<IconTrash size={15} />}
+                      disabled={disabled}
+                      onClick={() => remove(field.name)}
+                    />
+                  </Space>
+                </Flex>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-[200px_minmax(0,1fr)]">
+                  <GalleryUploadField
+                    listName={name}
+                    fieldName={field.name}
+                    fieldKey={field.key}
+                    label={label}
+                    previewWidth={200}
+                    disabled={disabled}
+                    onBusyChange={onBusyChange}
+                  />
+                  <div className="min-w-0 space-y-2">
+                    <Form.Item
+                      label="标题"
+                      name={[field.name, "title"]}
+                      style={{ marginBottom: 8 }}
+                    >
+                      <Input disabled={disabled} placeholder="选填" />
+                    </Form.Item>
+                    <Form.Item
+                      label="描述"
+                      name={[field.name, "description"]}
+                      style={{ marginBottom: 8 }}
+                    >
+                      <Input.TextArea
+                        disabled={disabled}
+                        autoSize={{ minRows: 2, maxRows: 4 }}
+                        placeholder="选填"
+                      />
+                    </Form.Item>
+                    <Form.Item
+                      label="替代文本"
+                      name={[field.name, "altText"]}
+                      style={{ marginBottom: 0 }}
+                    >
+                      <Input disabled={disabled} placeholder="选填" />
+                    </Form.Item>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Form.List>
+    );
+  }
+
   return (
     <Form.List name={name}>
       {(fields, { add, remove, move }) => (
@@ -50,29 +215,21 @@ export default function GalleryFields({
           ) : (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
               {fields.map((field, index) => (
-                <div key={field.key} className="overflow-hidden rounded-xl bg-slate-100/60">
-                  <div className="p-2 pb-0">
-                    <Form.Item
-                      name={field.name}
-                      className="mb-0"
-                      rules={[
-                        {
-                          validator: (_, value: MediaBinding | undefined) =>
-                            value?.mediaAssetId
-                              ? Promise.resolve()
-                              : Promise.reject(new Error("请选择图片")),
-                        },
-                      ]}
-                    >
-                      <MediaPicker
-                        variant="gallery"
-                        onBusyChange={onBusyChange}
-                        disabled={disabled}
-                      />
-                    </Form.Item>
-                  </div>
-
-                  <div className="space-y-2 p-2">
+                <div
+                  key={field.key}
+                  className="space-y-2 rounded-xl border border-slate-200 bg-white p-2.5"
+                >
+                  <GalleryUploadField
+                    listName={name}
+                    fieldName={field.name}
+                    fieldKey={field.key}
+                    label="图片"
+                    previewWidth="100%"
+                    previewHeight={160}
+                    disabled={disabled}
+                    onBusyChange={onBusyChange}
+                  />
+                  <div className="space-y-2">
                     <Form.Item name={[field.name, "title"]} noStyle>
                       <Input size="small" placeholder="图片标题（可选）" />
                     </Form.Item>

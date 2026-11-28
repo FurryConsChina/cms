@@ -6,8 +6,8 @@ import { useSWRConfig } from "swr";
 import { ProfileAPI, profileSchema } from "@/api/cms/profile";
 import { LinkFields } from "@/components/common/Fields";
 import DefaultContainer from "@/components/layout/Container";
-import MediaPicker from "@/components/media/MediaPicker";
 import GalleryFields from "@/components/media/GalleryFields";
+import UploadImage from "@/components/media/UploadImage";
 import useMediaBusy from "@/components/media/useMediaBusy";
 import useUnsavedChangesGuard from "@/hooks/useUnsavedChangesGuard";
 import { toOptions } from "@/consts/labels";
@@ -78,7 +78,7 @@ function ProfileEditor({ session }: { session: EditorSession }) {
   const currentSlug = Form.useWatch("slug", form) as string | undefined;
   const currentAvatar = Form.useWatch("avatar", form) as Profile["avatar"];
   const headerTitle =
-    session.mode === "edit" ? currentName?.trim() || session.profile.name : "新建主体资料";
+    session.mode === "edit" ? currentName?.trim() || session.profile.name : "新建嘉宾 / 品牌";
   const headerDescription =
     session.mode === "edit"
       ? currentSlug?.trim()
@@ -215,8 +215,19 @@ function ProfileEditor({ session }: { session: EditorSession }) {
         className="space-y-4"
       >
         <DefaultContainer className="p-5 sm:p-6">
-          <Form.Item label="主体头像" name="avatar">
-            <MediaPicker variant="avatar" disabled={busy} onBusyChange={onBusyChange} />
+          <Form.Item
+            label="头像"
+            name="avatar"
+            tooltip="支持 JPEG、PNG、WebP、GIF、AVIF 和 BMP，最大 50 MB。"
+          >
+            <UploadImage
+              crop
+              aspect={1}
+              label="头像"
+              previewWidth={144}
+              disabled={busy}
+              onBusyChange={(next) => onBusyChange("avatar", next)}
+            />
           </Form.Item>
           <GalleryFields name="gallery" label="相册" disabled={busy} onBusyChange={onBusyChange} />
         </DefaultContainer>

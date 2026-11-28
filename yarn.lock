@@ -573,6 +573,29 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@jsquash/jpeg@npm:^1.6.0":
+  version: 1.6.0
+  resolution: "@jsquash/jpeg@npm:1.6.0"
+  checksum: 10c0/2b6fce91d31e3ae9b5783a5ab025f66478a3ff3846e4d9a976f6c6274b3ac585068dbf950bd7adcb392b4565b52bcf4f5831232d6c62dcbdbd55216d13503b03
+  languageName: node
+  linkType: hard
+
+"@jsquash/png@npm:^3.1.1":
+  version: 3.1.1
+  resolution: "@jsquash/png@npm:3.1.1"
+  checksum: 10c0/026c7048d70ef7536937f108a980030adb922c8e5745da79d9f122956d81be313965e40791af33bdb41d4a2d1acbbb2369fba016da44ab921a1233095465bb12
+  languageName: node
+  linkType: hard
+
+"@jsquash/webp@npm:^1.5.0":
+  version: 1.5.0
+  resolution: "@jsquash/webp@npm:1.5.0"
+  dependencies:
+    wasm-feature-detect: "npm:^1.2.11"
+  checksum: 10c0/f76f776ad5e70bef9286ebecad124f5fcee744aa92239bbd518e267291af760f5319d06041026ad969c3a4f0547f878f3ba48fa45c9f56cfa22d583bd54e5963
+  languageName: node
+  linkType: hard
+
 "@napi-rs/wasm-runtime@npm:1.1.6":
   version: 1.1.6
   resolution: "@napi-rs/wasm-runtime@npm:1.1.6"
@@ -2655,6 +2678,9 @@ __metadata:
     "@dnd-kit/helpers": "npm:^0.5.3"
     "@dnd-kit/react": "npm:^0.5.3"
     "@hookform/resolvers": "npm:^7.0.3"
+    "@jsquash/jpeg": "npm:^1.6.0"
+    "@jsquash/png": "npm:^3.1.1"
+    "@jsquash/webp": "npm:^1.5.0"
     "@rsbuild/core": "npm:2.3.1"
     "@rsbuild/plugin-react": "npm:2.1.1"
     "@rsbuild/plugin-svgr": "npm:2.0.5"
@@ -3625,6 +3651,13 @@ __metadata:
   peerDependencies:
     react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
   checksum: 10c0/35e1179f872a53227bdf8a827f7911da4c37c0f4091c29b76b1e32473d1670ebe7bcd880b808b7549ba9a5605c233350f800ffab963ee4a4ee346ee983b6019b
+  languageName: node
+  linkType: hard
+
+"wasm-feature-detect@npm:^1.2.11":
+  version: 1.10.1
+  resolution: "wasm-feature-detect@npm:1.10.1"
+  checksum: 10c0/0a29984ff2d938116ba2a87a97813d7c1c9e59d318b1bdaa222afda0bff897b81edd684ea4c0d45636ae4b6338783963dcd7119c4638dd38d3f0e61f18a98559
   languageName: node
   linkType: hard
 

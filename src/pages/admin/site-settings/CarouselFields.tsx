@@ -1,6 +1,6 @@
 import { Button, Empty, Flex, Form, Input, Space, Typography } from "antd";
 import { IconArrowDown, IconArrowUp, IconPlus, IconTrash } from "@tabler/icons-react";
-import MediaPicker from "@/components/media/MediaPicker";
+import UploadImage from "@/components/media/UploadImage";
 import type { MediaBinding } from "@/types/media";
 
 export default function CarouselFields({
@@ -86,14 +86,15 @@ export default function CarouselFields({
                         validator: (_, image: MediaBinding | null | undefined) =>
                           image?.mediaAssetId
                             ? Promise.resolve()
-                            : Promise.reject(new Error("请选择或上传轮播图片")),
+                            : Promise.reject(new Error("请上传轮播图片")),
                       },
                     ]}
                   >
-                    <MediaPicker
-                      variant="gallery"
+                    <UploadImage
+                      label="轮播图片"
+                      previewWidth={240}
                       disabled={disabled}
-                      onBusyChange={onBusyChange}
+                      onBusyChange={(next) => onBusyChange(`carousel-${field.key}`, next)}
                     />
                   </Form.Item>
                   <div className="min-w-0">
