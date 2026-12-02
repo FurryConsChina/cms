@@ -18,45 +18,6 @@ const router = createBrowserRouter([
     hydrateFallbackElement: <FullScreenLoading />,
     children: [
       { index: true, lazy: page(() => import("@/pages/dashboard")) },
-      {
-        path: "event",
-        children: [
-          { index: true, lazy: page(() => import("@/pages/dashboard/event/list")) },
-          { path: "create", lazy: page(() => import("@/pages/dashboard/event/edit")) },
-          {
-            path: ":eventId",
-            children: [
-              { index: true, lazy: page(() => import("@/pages/dashboard/event/edit")) },
-              { path: "offers", lazy: page(() => import("@/pages/dashboard/event/edit")) },
-              { path: "benefits", lazy: page(() => import("@/pages/dashboard/event/edit")) },
-              { path: "participants", lazy: page(() => import("@/pages/dashboard/event/edit")) },
-              {
-                path: "poster-recognition",
-                lazy: page(() => import("@/pages/dashboard/event/edit")),
-              },
-              {
-                path: "participants/:participantId/edit",
-                lazy: page(() => import("@/pages/dashboard/event/edit")),
-              },
-            ],
-          },
-        ],
-      },
-      {
-        path: "organization",
-        children: [
-          { index: true, lazy: page(() => import("@/pages/dashboard/organization/list")) },
-          { path: "create", lazy: page(() => import("@/pages/dashboard/organization/edit")) },
-          {
-            path: ":entityId/access",
-            lazy: page(() => import("@/pages/dashboard/access/entity"), "OrganizationAccessPage"),
-          },
-          {
-            path: ":organizationId/edit",
-            lazy: page(() => import("@/pages/dashboard/organization/edit")),
-          },
-        ],
-      },
       { path: "profile", lazy: page(() => import("@/pages/dashboard/profile/list")) },
       {
         path: "profile/create",
@@ -76,13 +37,58 @@ const router = createBrowserRouter([
         path: "profile/:entityId/access",
         lazy: page(() => import("@/pages/dashboard/access/entity"), "ProfileAccessPage"),
       },
-      { path: "place", lazy: page(() => import("@/pages/dashboard/place/list")) },
       { path: "access", lazy: page(() => import("@/pages/dashboard/access")) },
       { path: "participation", lazy: page(() => import("@/pages/dashboard/access/participation")) },
       { path: "media", lazy: page(() => import("@/pages/dashboard/media/list")) },
       {
         lazy: page(() => import("@/components/guards/PlatformGuard")),
         children: [
+          {
+            path: "event",
+            children: [
+              { index: true, lazy: page(() => import("@/pages/dashboard/event/list")) },
+              { path: "create", lazy: page(() => import("@/pages/dashboard/event/edit")) },
+              {
+                path: ":eventId",
+                children: [
+                  { index: true, lazy: page(() => import("@/pages/dashboard/event/edit")) },
+                  { path: "offers", lazy: page(() => import("@/pages/dashboard/event/edit")) },
+                  { path: "benefits", lazy: page(() => import("@/pages/dashboard/event/edit")) },
+                  {
+                    path: "participants",
+                    lazy: page(() => import("@/pages/dashboard/event/edit")),
+                  },
+                  {
+                    path: "poster-recognition",
+                    lazy: page(() => import("@/pages/dashboard/event/edit")),
+                  },
+                  {
+                    path: "participants/:participantId/edit",
+                    lazy: page(() => import("@/pages/dashboard/event/edit")),
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            path: "organization",
+            children: [
+              { index: true, lazy: page(() => import("@/pages/dashboard/organization/list")) },
+              { path: "create", lazy: page(() => import("@/pages/dashboard/organization/edit")) },
+              {
+                path: ":entityId/access",
+                lazy: page(
+                  () => import("@/pages/dashboard/access/entity"),
+                  "OrganizationAccessPage",
+                ),
+              },
+              {
+                path: ":organizationId/edit",
+                lazy: page(() => import("@/pages/dashboard/organization/edit")),
+              },
+            ],
+          },
+          { path: "place", lazy: page(() => import("@/pages/dashboard/place/list")) },
           { path: "feature", lazy: page(() => import("@/pages/dashboard/feature/list")) },
           { path: "region", lazy: page(() => import("@/pages/dashboard/region/list")) },
           { path: "feedback", lazy: page(() => import("@/pages/dashboard/feedback/list")) },
