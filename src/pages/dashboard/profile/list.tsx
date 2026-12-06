@@ -64,7 +64,7 @@ export default function ProfilePage() {
       ),
       render: (_, v) => (
         <Space>
-          <Avatar src={v.avatarUrl ? imageUrl(v.avatarUrl) : undefined}>
+          <Avatar src={v.avatar?.url ? imageUrl(v.avatar.url) : undefined}>
             {v.name.slice(0, 1)}
           </Avatar>
           {v.name}
