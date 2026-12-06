@@ -12,7 +12,6 @@ export type Profile = {
   publishStatus: PublishStatus;
   description: string | null;
   contactMail: string | null;
-  avatarUrl: string | null;
   links: LinkItem[];
   avatar?: MediaBinding | null;
   portrait?: MediaBinding[];
