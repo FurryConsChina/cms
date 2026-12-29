@@ -9,12 +9,19 @@ import {
   Input,
   Modal,
   Select,
+  Space,
   Table,
   Tag,
   Typography,
 } from "antd";
 import { FeedbackAPI, feedbackUpdateSchema } from "@/api/cms/feedback";
-import type { Feedback, FeedbackCategory, FeedbackDetail, FeedbackStatus } from "@/types/feedback";
+import type {
+  Feedback,
+  FeedbackCategory,
+  FeedbackDetail,
+  FeedbackSource,
+  FeedbackStatus,
+} from "@/types/feedback";
 import { apiErrorMessage } from "@/utils/apiError";
 import { targetTypeLabels } from "@/consts/labels";
 import DefaultContainer from "@/components/layout/Container";
@@ -22,38 +29,50 @@ import { IconRefresh, IconSearch } from "@tabler/icons-react";
 import TableFilterDropdown from "@/components/common/TableFilterDropdown";
 import TableDateRangeFilterDropdown from "@/components/common/TableDateRangeFilterDropdown";
 
-const statuses = {
+const statuses: Record<FeedbackStatus, string> = {
   new: "新反馈",
   processing: "处理中",
   resolved: "已解决",
   closed: "已关闭",
   spam: "垃圾反馈",
 };
-const categories = {
+const categories: Record<FeedbackCategory, string> = {
   incorrect_info: "信息错误",
   missing_info: "信息缺失",
   broken_page: "页面异常",
   suggestion: "建议",
   other: "其他",
 };
+const sources: Record<FeedbackSource, string> = {
+  website: "官网",
+  open: "开放接口",
+};
+
+function formatFeedbackPage(page: Feedback["page"]) {
+  if (page.title && page.path) return `${page.title}（${page.path}）`;
+  return page.path || page.title || "无";
+}
+
 export default function FeedbackPage() {
   const { message } = App.useApp();
   const [current, setCurrent] = useState(1);
   const [status, setStatus] = useState<FeedbackStatus | "all">("all");
   const [category, setCategory] = useState<FeedbackCategory>();
+  const [source, setSource] = useState<FeedbackSource>();
   const [path, setPath] = useState("");
   const [range, setRange] = useState<{ createdFrom?: string; createdTo?: string }>({});
   const [detail, setDetail] = useState<FeedbackDetail>();
   const [busy, setBusy] = useState(false);
   const [form] = Form.useForm();
   const { data, isLoading, mutate } = useSWR(
-    ["feedback", current, status, category, path, range],
+    ["feedback", current, status, category, source, path, range],
     () =>
       FeedbackAPI.list({
         current,
         pageSize: 20,
         status,
         category,
+        source,
         pagePath: path || undefined,
         ...range,
       }),
@@ -93,6 +112,7 @@ export default function FeedbackPage() {
           if (extra.action !== "filter") return;
           setStatus((values.status?.[0] as FeedbackStatus | undefined) ?? "all");
           setCategory(values.category?.[0] as FeedbackCategory | undefined);
+          setSource(values.source?.[0] as FeedbackSource | undefined);
           setPath((values.page?.[0] as string | undefined)?.trim() ?? "");
           setRange({
             createdFrom: values.createdAt?.[0] as string | undefined,
@@ -108,6 +128,29 @@ export default function FeedbackPage() {
           showSizeChanger: false,
         }}
         columns={[
+          {
+            title: "来源",
+            key: "source",
+            width: 140,
+            filters: Object.entries(sources).map(([value, text]) => ({ value, text })),
+            filterMultiple: false,
+            filteredValue: source ? [source] : null,
+            render: (_, v) => (
+              <Space orientation="vertical" size={2}>
+                <Tag
+                  color={v.source === "open" ? "blue" : "default"}
+                  style={{ marginInlineEnd: 0 }}
+                >
+                  {sources[v.source] ?? v.source}
+                </Tag>
+                {v.application && (
+                  <Typography.Text type="secondary" className="text-xs">
+                    {v.application.name}
+                  </Typography.Text>
+                )}
+              </Space>
+            ),
+          },
           {
             title: "分类",
             key: "category",
@@ -127,7 +170,7 @@ export default function FeedbackPage() {
             filterIcon: (filtered) => (
               <IconSearch size={14} style={{ color: filtered ? "#1677ff" : undefined }} />
             ),
-            render: (_, v) => v.page.title || v.page.path,
+            render: (_, v) => v.page.title || v.page.path || "—",
           },
           {
             title: "状态",
@@ -164,6 +207,25 @@ export default function FeedbackPage() {
             column={1}
             items={[
               {
+                key: "source",
+                label: "来源",
+                children: (
+                  <Space size={8} wrap>
+                    <Tag
+                      color={detail.source === "open" ? "blue" : "default"}
+                      style={{ marginInlineEnd: 0 }}
+                    >
+                      {sources[detail.source] ?? detail.source}
+                    </Tag>
+                    {detail.application && (
+                      <Typography.Text type="secondary">
+                        应用：{detail.application.name}（{detail.application.id}）
+                      </Typography.Text>
+                    )}
+                  </Space>
+                ),
+              },
+              {
                 key: "content",
                 label: "反馈内容",
                 children: (
@@ -172,7 +234,7 @@ export default function FeedbackPage() {
                   </Typography.Paragraph>
                 ),
               },
-              { key: "page", label: "页面", children: detail.page.path },
+              { key: "page", label: "页面", children: formatFeedbackPage(detail.page) },
               { key: "contact", label: "联系邮箱", children: detail.contactEmail || "未提供" },
               {
                 key: "target",
@@ -187,21 +249,25 @@ export default function FeedbackPage() {
         <Form
           form={form}
           layout="vertical"
-          onFinish={async (values) => {
+          onFinish={(values) => {
             const parsed = feedbackUpdateSchema.safeParse(values);
-            if (!parsed.success)
-              return message.error(parsed.error.issues.map((v) => v.message).join("；"));
-            setBusy(true);
-            try {
-              await FeedbackAPI.update(detail!.id, parsed.data);
-              message.success("反馈已更新");
-              setDetail(undefined);
-              await mutate();
-            } catch (e) {
-              message.error(apiErrorMessage(e));
-            } finally {
-              setBusy(false);
+            if (!parsed.success) {
+              message.error(parsed.error.issues.map((v) => v.message).join("；"));
+              return;
             }
+            setBusy(true);
+            void FeedbackAPI.update(detail!.id, parsed.data)
+              .then(async () => {
+                message.success("反馈已更新");
+                setDetail(undefined);
+                await mutate();
+              })
+              .catch((e: unknown) => {
+                message.error(apiErrorMessage(e));
+              })
+              .finally(() => {
+                setBusy(false);
+              });
           }}
         >
           <Form.Item label="处理状态" name="status">
