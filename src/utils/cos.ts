@@ -1,4 +1,5 @@
-import COS from "cos-js-sdk-v5";
+// SDK 1.10.1 的默认入口内嵌旧版 XML 解析器。使用源码入口让 Yarn 的安全更新生效。
+import COS from "cos-js-sdk-v5/index.js";
 
 import { confirmUpload, getUploadSignature } from "@/api/cms/upload";
 
