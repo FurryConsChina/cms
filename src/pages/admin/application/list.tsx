@@ -40,7 +40,12 @@ import TableFilterDropdown from "@/components/common/TableFilterDropdown";
 import DefaultContainer from "@/components/layout/Container";
 import { useAdminApplicationsList } from "@/hooks/api/application/useAdminApplicationsList";
 import { useApplicationScopes } from "@/hooks/api/application/useApplicationScopes";
-import type { Application, ApplicationScope, ApplicationStatusFilter } from "@/types/application";
+import {
+  applicationScopeLabels,
+  type Application,
+  type ApplicationScope,
+  type ApplicationStatusFilter,
+} from "@/types/application";
 import { apiErrorMessage } from "@/utils/apiError";
 
 const { Title, Text } = Typography;
@@ -406,7 +411,10 @@ export default function AdminApplicationsPage() {
       title: "权限范围",
       dataIndex: "scopes",
       key: "scopes",
-      filters: scopeDefinitions.map((item) => ({ text: item.scope, value: item.scope })),
+      filters: scopeDefinitions.map((item) => ({
+        text: applicationScopeLabels[item.scope] ?? item.scope,
+        value: item.scope,
+      })),
       filterMultiple: false,
       filteredValue: scope ? [scope] : null,
       render: (_, record) => (

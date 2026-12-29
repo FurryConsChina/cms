@@ -17,12 +17,37 @@ export const DEFAULT_APPLICATION_SCOPES: readonly ApplicationScope[] = [
   "feedback:write",
 ];
 
+export type ApplicationScopeGroup = "open" | "website";
+
 export type ApplicationScopeDefinition = {
   scope: ApplicationScope;
-  group: "open" | "website";
+  group: ApplicationScopeGroup;
   defaultGranted: boolean;
   selfSelectable: boolean;
   description: string;
+};
+
+export const applicationScopeLabels: Record<ApplicationScope, string> = {
+  "events:read": "公开活动读取",
+  "organizations:read": "公开组织读取",
+  "feedback:write": "开放反馈提交",
+  "website:read": "聚合接口读取",
+};
+
+export const applicationScopeGroupMeta: Record<
+  ApplicationScopeGroup,
+  { label: string; color: string; description: string }
+> = {
+  open: {
+    label: "开放接口",
+    color: "blue",
+    description: "访问公开活动、公开组织及提交反馈接口",
+  },
+  website: {
+    label: "聚合接口",
+    color: "purple",
+    description: "访问官网聚合数据与页面浏览量接口",
+  },
 };
 
 export const FALLBACK_APPLICATION_SCOPE_DEFINITIONS: readonly ApplicationScopeDefinition[] = [

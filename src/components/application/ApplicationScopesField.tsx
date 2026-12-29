@@ -1,12 +1,23 @@
-import { Checkbox, Flex, Space, Tag, Tooltip, Typography } from "antd";
-import type { ApplicationScope, ApplicationScopeDefinition } from "@/types/application";
+import { Checkbox, Flex, Popover, Space, Tag, Typography } from "antd";
+import {
+  applicationScopeGroupMeta,
+  applicationScopeLabels,
+  type ApplicationScope,
+  type ApplicationScopeDefinition,
+  type ApplicationScopeGroup,
+} from "@/types/application";
 
 const { Text } = Typography;
 
-const groupLabels: Record<ApplicationScopeDefinition["group"], { label: string; color: string }> = {
-  open: { label: "开放接口", color: "blue" },
-  website: { label: "官网聚合", color: "purple" },
-};
+const GROUP_ORDER: readonly ApplicationScopeGroup[] = ["open", "website"];
+
+function groupDefinitions(definitions: readonly ApplicationScopeDefinition[]) {
+  return GROUP_ORDER.map((group) => ({
+    group,
+    meta: applicationScopeGroupMeta[group],
+    items: definitions.filter((item) => item.group === group),
+  })).filter((entry) => entry.items.length > 0);
+}
 
 export function ApplicationScopeTags({
   scopes,
@@ -19,27 +30,75 @@ export function ApplicationScopeTags({
     return <Text type="secondary">无权限</Text>;
   }
 
-  const defMap = new Map(definitions.map((item) => [item.scope, item]));
+  const scopeSet = new Set(scopes);
+  const groups = groupDefinitions(definitions)
+    .map((entry) => {
+      const granted = entry.items.filter((item) => scopeSet.has(item.scope));
+      return { ...entry, granted };
+    })
+    .filter((entry) => entry.granted.length > 0);
+
+  const knownScopes = new Set(definitions.map((item) => item.scope));
+  const unknownScopes = scopes.filter((scope) => !knownScopes.has(scope));
+
+  const popoverContent = (
+    <Space orientation="vertical" size={8} style={{ maxWidth: 320 }}>
+      {groups.map((entry) => (
+        <div key={entry.group}>
+          <Text strong className="text-xs">
+            {entry.meta.label}
+          </Text>
+          <ul className="m-0 mt-1 list-disc pl-4 space-y-0.5">
+            {entry.granted.map((item) => (
+              <li key={item.scope} className="text-xs">
+                <Text>{applicationScopeLabels[item.scope] ?? item.scope}</Text>
+                {item.description && (
+                  <Text type="secondary" className="block text-xs">
+                    {item.description}
+                  </Text>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {unknownScopes.length > 0 && (
+        <div>
+          <Text strong className="text-xs">
+            其他权限
+          </Text>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {unknownScopes.map((scope) => (
+              <Tag key={scope} style={{ marginInlineEnd: 0 }}>
+                {applicationScopeLabels[scope] ?? scope}
+              </Tag>
+            ))}
+          </div>
+        </div>
+      )}
+    </Space>
+  );
 
   return (
-    <Flex wrap gap={4} style={{ maxWidth: 260 }}>
-      {scopes.map((scope) => {
-        const def = defMap.get(scope);
-        const color = def?.group === "website" ? "purple" : "blue";
-        const tag = (
-          <Tag key={scope} color={color} style={{ marginInlineEnd: 0 }}>
-            {scope}
+    <Popover content={popoverContent} title="已授予权限">
+      <Flex wrap gap={4} style={{ maxWidth: 220, cursor: "pointer" }}>
+        {groups.map((entry) => {
+          const isPartial = entry.items.length > 1 && entry.granted.length < entry.items.length;
+          return (
+            <Tag key={entry.group} color={entry.meta.color} style={{ marginInlineEnd: 0 }}>
+              {isPartial
+                ? `${entry.meta.label}（${entry.granted.length}/${entry.items.length}）`
+                : entry.meta.label}
+            </Tag>
+          );
+        })}
+        {unknownScopes.map((scope) => (
+          <Tag key={scope} style={{ marginInlineEnd: 0 }}>
+            {applicationScopeLabels[scope] ?? scope}
           </Tag>
-        );
-        return def?.description ? (
-          <Tooltip key={scope} title={def.description}>
-            {tag}
-          </Tooltip>
-        ) : (
-          tag
-        );
-      })}
-    </Flex>
+        ))}
+      </Flex>
+    </Popover>
   );
 }
 
@@ -56,6 +115,71 @@ export function ApplicationScopesSelector({
   isAdminMode?: boolean;
   disabled?: boolean;
 }) {
+  const groups = groupDefinitions(definitions);
+  const selectedSet = new Set(value);
+
+  if (!isAdminMode) {
+    const toggleGroup = (items: ApplicationScopeDefinition[], checked: boolean) => {
+      const selectableScopes = items
+        .filter((item) => item.selfSelectable)
+        .map((item) => item.scope);
+      const selectableSet = new Set(selectableScopes);
+      const nextSet = new Set(value.filter((scope) => !selectableSet.has(scope)));
+      if (checked) {
+        for (const scope of selectableScopes) {
+          nextSet.add(scope);
+        }
+      }
+      const ordered = definitions.map((item) => item.scope).filter((scope) => nextSet.has(scope));
+      onChange?.(ordered);
+    };
+
+    return (
+      <Space orientation="vertical" size={8} className="w-full">
+        {groups.map((entry) => {
+          const selectableItems = entry.items.filter((item) => item.selfSelectable);
+          const groupDisabled = disabled || selectableItems.length === 0;
+          const selectedCount = selectableItems.filter((item) =>
+            selectedSet.has(item.scope),
+          ).length;
+          const allSelected =
+            selectableItems.length > 0 && selectedCount === selectableItems.length;
+          const partialSelected = selectedCount > 0 && selectedCount < selectableItems.length;
+          const itemLabels = entry.items
+            .map((item) => applicationScopeLabels[item.scope] ?? item.scope)
+            .join("、");
+
+          return (
+            <div
+              key={entry.group}
+              className="rounded-lg border border-slate-200 px-3 py-2.5 bg-slate-50/50"
+            >
+              <Checkbox
+                checked={allSelected}
+                indeterminate={partialSelected}
+                disabled={groupDisabled}
+                onChange={(event) => toggleGroup(entry.items, event.target.checked)}
+                className="w-full"
+              >
+                <Space orientation="vertical" size={2}>
+                  <Space size={6} wrap>
+                    <Text strong>{entry.meta.label}</Text>
+                    {selectableItems.length === 0 && (
+                      <Tag style={{ marginInlineEnd: 0 }}>仅管理员可调整</Tag>
+                    )}
+                  </Space>
+                  <Text type="secondary" className="text-xs">
+                    {entry.meta.description}（{itemLabels}）
+                  </Text>
+                </Space>
+              </Checkbox>
+            </div>
+          );
+        })}
+      </Space>
+    );
+  }
+
   return (
     <Checkbox.Group
       value={value}
@@ -63,34 +187,41 @@ export function ApplicationScopesSelector({
       onChange={(checked) => onChange?.(checked)}
       className="w-full"
     >
-      <Space orientation="vertical" size={8} className="w-full">
-        {definitions.map((item) => {
-          const itemDisabled = disabled || (!isAdminMode && !item.selfSelectable);
-          const groupMeta = groupLabels[item.group];
-          return (
-            <div
-              key={item.scope}
-              className="rounded-lg border border-slate-200 px-3 py-2 bg-slate-50/50"
-            >
-              <Checkbox value={item.scope} disabled={itemDisabled} className="w-full">
-                <Space orientation="vertical" size={2}>
-                  <Space size={6} wrap>
-                    <Text code>{item.scope}</Text>
-                    <Tag color={groupMeta.color} style={{ marginInlineEnd: 0 }}>
-                      {groupMeta.label}
-                    </Tag>
-                    {!isAdminMode && !item.selfSelectable && (
-                      <Tag style={{ marginInlineEnd: 0 }}>仅管理员可调整</Tag>
-                    )}
-                  </Space>
-                  <Text type="secondary" className="text-xs">
-                    {item.description}
-                  </Text>
-                </Space>
-              </Checkbox>
-            </div>
-          );
-        })}
+      <Space orientation="vertical" size={12} className="w-full">
+        {groups.map((entry) => (
+          <div key={entry.group} className="space-y-2">
+            <Space size={6} align="center">
+              <Tag color={entry.meta.color} style={{ marginInlineEnd: 0 }}>
+                {entry.meta.label}
+              </Tag>
+              <Text type="secondary" className="text-xs">
+                {entry.meta.description}
+              </Text>
+            </Space>
+            <Space orientation="vertical" size={6} className="w-full">
+              {entry.items.map((item) => (
+                <div
+                  key={item.scope}
+                  className="rounded-lg border border-slate-200 px-3 py-2 bg-slate-50/50"
+                >
+                  <Checkbox value={item.scope} disabled={disabled} className="w-full">
+                    <Space orientation="vertical" size={2}>
+                      <Space size={6} wrap>
+                        <Text strong>{applicationScopeLabels[item.scope] ?? item.scope}</Text>
+                        <Text type="secondary" className="text-xs">
+                          {item.scope}
+                        </Text>
+                      </Space>
+                      <Text type="secondary" className="text-xs">
+                        {item.description}
+                      </Text>
+                    </Space>
+                  </Checkbox>
+                </div>
+              ))}
+            </Space>
+          </div>
+        ))}
       </Space>
     </Checkbox.Group>
   );
