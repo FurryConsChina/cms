@@ -12,6 +12,7 @@ import {
   IconUserCheck,
   IconUserCircle,
   IconUsers,
+  IconWebhook,
   IconWorld,
   type Icon,
 } from "@tabler/icons-react";
@@ -64,6 +65,12 @@ export const navigation: NavGroup[] = [
         path: "/admin/site-settings",
         label: "网站设置",
         icon: IconWorld,
+        roles: [UserRole.Admin],
+      },
+      {
+        path: "/admin/webhook",
+        label: "Webhook 回调",
+        icon: IconWebhook,
         roles: [UserRole.Admin],
       },
       {

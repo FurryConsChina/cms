@@ -124,6 +124,7 @@ const router = createBrowserRouter([
           { path: "application", lazy: page(() => import("@/pages/admin/application/list")) },
           { path: "infrastructure", lazy: page(() => import("@/pages/admin/infrastructure")) },
           { path: "site-settings", lazy: page(() => import("@/pages/admin/site-settings")) },
+          { path: "webhook", lazy: page(() => import("@/pages/admin/webhook")) },
           { path: "audit-log", lazy: page(() => import("@/pages/admin/audit-log")) },
         ],
       },
