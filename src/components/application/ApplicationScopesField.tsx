@@ -1,4 +1,4 @@
-import { Checkbox, Flex, Popover, Space, Tag, Tooltip, Typography } from "antd";
+import { Checkbox, Flex, Space, Tag, Tooltip, Typography } from "antd";
 import { IconHelpCircle } from "@tabler/icons-react";
 import {
   applicationScopeGroupMeta,
@@ -43,67 +43,24 @@ export function ApplicationScopeTags({
   const knownScopes = new Set(definitions.map((item) => item.scope));
   const unknownScopes = scopes.filter((scope) => !knownScopes.has(scope));
 
-  const popoverContent = (
-    <Space orientation="vertical" size={8} style={{ maxWidth: 320 }}>
-      {groups.map((entry) => (
-        <div key={entry.group}>
-          <Text strong className="text-xs">
-            {entry.meta.label}
-          </Text>
-          <ul className="m-0 mt-1 list-disc pl-4 space-y-0.5">
-            {entry.granted.map((item) => {
-              const desc = getApplicationScopeDescription(item);
-              return (
-                <li key={item.scope} className="text-xs">
-                  <Text>{applicationScopeLabels[item.scope] ?? item.scope}</Text>
-                  {desc && (
-                    <Text type="secondary" className="block text-xs">
-                      {desc}
-                    </Text>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
-      {unknownScopes.length > 0 && (
-        <div>
-          <Text strong className="text-xs">
-            其他权限
-          </Text>
-          <div className="mt-1 flex flex-wrap gap-1">
-            {unknownScopes.map((scope) => (
-              <Tag key={scope} style={{ marginInlineEnd: 0 }}>
-                {applicationScopeLabels[scope] ?? scope}
-              </Tag>
-            ))}
-          </div>
-        </div>
-      )}
-    </Space>
-  );
-
   return (
-    <Popover content={popoverContent} title="已授予权限">
-      <Flex wrap gap={4} style={{ maxWidth: 220, cursor: "pointer" }}>
-        {groups.map((entry) => {
-          const isPartial = entry.items.length > 1 && entry.granted.length < entry.items.length;
-          return (
-            <Tag key={entry.group} color={entry.meta.color} style={{ marginInlineEnd: 0 }}>
-              {isPartial
-                ? `${entry.meta.label}（${entry.granted.length}/${entry.items.length}）`
-                : entry.meta.label}
-            </Tag>
-          );
-        })}
-        {unknownScopes.map((scope) => (
-          <Tag key={scope} style={{ marginInlineEnd: 0 }}>
-            {applicationScopeLabels[scope] ?? scope}
+    <Flex wrap gap={4} style={{ maxWidth: 220 }}>
+      {groups.map((entry) => {
+        const isPartial = entry.items.length > 1 && entry.granted.length < entry.items.length;
+        return (
+          <Tag key={entry.group} color={entry.meta.color} style={{ marginInlineEnd: 0 }}>
+            {isPartial
+              ? `${entry.meta.label}（${entry.granted.length}/${entry.items.length}）`
+              : entry.meta.label}
           </Tag>
-        ))}
-      </Flex>
-    </Popover>
+        );
+      })}
+      {unknownScopes.map((scope) => (
+        <Tag key={scope} style={{ marginInlineEnd: 0 }}>
+          {applicationScopeLabels[scope] ?? scope}
+        </Tag>
+      ))}
+    </Flex>
   );
 }
 
