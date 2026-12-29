@@ -62,7 +62,7 @@ export default function OrganizationPage() {
   );
 
   const handleRefreshPage = async (slug: string) => {
-    await cleanPageCache(slug);
+    await cleanPageCache(`/organization/${slug}`);
     message.success("刷新页面缓存成功");
   };
 
@@ -167,7 +167,7 @@ export default function OrganizationPage() {
             icon: <IconLink style={{ width: 14, height: 14 }} />,
             label: "在网站上查看",
             onClick: () => {
-              window.open(`https://www.furrycons.cn/${record.slug}`, "_blank");
+              window.open(`https://www.furrycons.cn/organization/${record.slug}`, "_blank");
             },
           },
           { type: "divider" },
