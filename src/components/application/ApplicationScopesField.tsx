@@ -1,5 +1,5 @@
-import { Checkbox, Flex, Space, Tag, Tooltip, Typography } from "antd";
-import { IconHelpCircle } from "@tabler/icons-react";
+import { Checkbox, Space, Tag, Tooltip, Typography } from "antd";
+import { IconCheck, IconHelpCircle, IconX } from "@tabler/icons-react";
 import {
   applicationScopeGroupMeta,
   applicationScopeLabels,
@@ -28,39 +28,39 @@ export function ApplicationScopeTags({
   scopes?: ApplicationScope[];
   definitions: readonly ApplicationScopeDefinition[];
 }) {
-  if (!scopes?.length) {
-    return <Text type="secondary">无权限</Text>;
-  }
-
-  const scopeSet = new Set(scopes);
-  const groups = groupDefinitions(definitions)
-    .map((entry) => {
-      const granted = entry.items.filter((item) => scopeSet.has(item.scope));
-      return { ...entry, granted };
-    })
-    .filter((entry) => entry.granted.length > 0);
-
-  const knownScopes = new Set(definitions.map((item) => item.scope));
-  const unknownScopes = scopes.filter((scope) => !knownScopes.has(scope));
+  const scopeSet = new Set(scopes ?? []);
+  const groups = groupDefinitions(definitions).map((entry) => {
+    const granted = entry.items.filter((item) => scopeSet.has(item.scope));
+    return { ...entry, granted };
+  });
 
   return (
-    <Flex wrap gap={4} style={{ maxWidth: 220 }}>
+    <div className="flex flex-col gap-1">
       {groups.map((entry) => {
-        const isPartial = entry.items.length > 1 && entry.granted.length < entry.items.length;
+        const hasGranted = entry.granted.length > 0;
+        const isPartial =
+          hasGranted && entry.items.length > 1 && entry.granted.length < entry.items.length;
+        const label = isPartial
+          ? `${entry.meta.label}（${entry.granted.length}/${entry.items.length}）`
+          : entry.meta.label;
+
         return (
-          <Tag key={entry.group} color={entry.meta.color} style={{ marginInlineEnd: 0 }}>
-            {isPartial
-              ? `${entry.meta.label}（${entry.granted.length}/${entry.items.length}）`
-              : entry.meta.label}
-          </Tag>
+          <div key={entry.group} className="inline-flex items-center gap-1.5">
+            <Text type={hasGranted ? undefined : "secondary"} className="text-xs leading-4">
+              {label}
+            </Text>
+            <span
+              className={`inline-flex items-center justify-center leading-none ${
+                hasGranted ? "text-emerald-600" : "text-red-500"
+              }`}
+              aria-label={hasGranted ? "已授权" : "未授权"}
+            >
+              {hasGranted ? <IconCheck size={14} stroke={2.2} /> : <IconX size={14} stroke={2.2} />}
+            </span>
+          </div>
         );
       })}
-      {unknownScopes.map((scope) => (
-        <Tag key={scope} style={{ marginInlineEnd: 0 }}>
-          {applicationScopeLabels[scope] ?? scope}
-        </Tag>
-      ))}
-    </Flex>
+    </div>
   );
 }
 
