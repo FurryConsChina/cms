@@ -178,14 +178,14 @@ export function ApplicationScopesSelector({
                       <Tag style={{ marginInlineEnd: 0 }}>仅管理员可调整</Tag>
                     )}
                   </Space>
-                  <Space size={4} align="center" wrap>
-                    <Text type="secondary" className="text-xs">
+                  <div className="inline-flex items-center gap-1 flex-wrap">
+                    <Text type="secondary" className="text-xs leading-4">
                       {descriptionText}
                     </Text>
                     {entry.meta.tooltip && (
                       <Tooltip title={entry.meta.tooltip}>
                         <span
-                          className="inline-flex items-center text-slate-400 hover:text-slate-600 cursor-help"
+                          className="inline-flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-help leading-none"
                           onClick={(event) => {
                             event.preventDefault();
                             event.stopPropagation();
@@ -195,7 +195,7 @@ export function ApplicationScopesSelector({
                         </span>
                       </Tooltip>
                     )}
-                  </Space>
+                  </div>
                 </Space>
               </Checkbox>
             </div>
@@ -215,21 +215,21 @@ export function ApplicationScopesSelector({
       <Space orientation="vertical" size={12} className="w-full">
         {groups.map((entry) => (
           <div key={entry.group} className="space-y-2">
-            <Space size={6} align="center">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <Tag color={entry.meta.color} style={{ marginInlineEnd: 0 }}>
                 {entry.meta.label}
               </Tag>
-              <Text type="secondary" className="text-xs">
+              <Text type="secondary" className="text-xs leading-4">
                 {entry.meta.description}
               </Text>
               {entry.meta.tooltip && (
                 <Tooltip title={entry.meta.tooltip}>
-                  <span className="inline-flex items-center text-slate-400 hover:text-slate-600 cursor-help">
+                  <span className="inline-flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-help leading-none">
                     <IconHelpCircle size={14} />
                   </span>
                 </Tooltip>
               )}
-            </Space>
+            </div>
             <Space orientation="vertical" size={6} className="w-full">
               {entry.items.map((item) => {
                 const desc = getApplicationScopeDescription(item);
