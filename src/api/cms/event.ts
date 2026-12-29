@@ -81,6 +81,7 @@ export const EditEventApiBody = z
   });
 
 export interface EventListQuery extends PageQuery {
+  id?: string;
   search?: string;
   orgSearch?: string;
   regionSlug?: string[];

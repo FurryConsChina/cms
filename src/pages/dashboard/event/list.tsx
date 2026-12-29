@@ -57,7 +57,7 @@ import { apiErrorMessage } from "@/utils/apiError";
 
 const { Title } = Typography;
 
-type SearchField = "search" | "orgSearch" | "regionName" | "placeName" | "placeAddress";
+type SearchField = "id" | "search" | "orgSearch" | "regionName" | "placeName" | "placeAddress";
 
 const completenessFieldValues = Object.values(EventCompletenessField);
 const completenessOrderValues = ["asc", "desc"] as const;
@@ -234,6 +234,7 @@ export default function EventPage() {
   const { message, modal } = App.useApp();
 
   const [filters, setFilters] = useQueryStates({
+    id: parseAsString,
     search: parseAsString,
     orgSearch: parseAsString,
     regionName: parseAsString,
@@ -252,6 +253,7 @@ export default function EventPage() {
     {
       pageSize,
       current: currentPage,
+      id: filters.id?.trim() || undefined,
       search: filters.search?.trim() || undefined,
       orgSearch: filters.orgSearch?.trim() || undefined,
       regionName: filters.regionName?.trim() || undefined,
@@ -354,6 +356,23 @@ export default function EventPage() {
   });
 
   const columns: ColumnsType<EventItem> = [
+    {
+      title: "ID",
+      dataIndex: "id",
+      key: "id",
+      width: 150,
+      render: (id: string) => (
+        <Typography.Text
+          code
+          copyable={{ text: id }}
+          ellipsis={{ tooltip: id }}
+          style={{ maxWidth: 120 }}
+        >
+          {id}
+        </Typography.Text>
+      ),
+      ...getColumnSearchProps("id", "请输入活动 ID"),
+    },
     {
       title: "展商",
       render: (_, event) => {
