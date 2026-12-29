@@ -2,20 +2,11 @@ import type { EditApplicationApiBody } from "@/api/cms/application";
 import type { InferZodType } from "@/types/common";
 import type { List } from "@/types/request";
 import ApplicationEditor from "@/components/application/ApplicationEditor";
+import { ApplicationScopeTags } from "@/components/application/ApplicationScopesField";
 import DefaultContainer from "@/components/layout/Container";
-import {
-  App,
-  Button,
-  Dropdown,
-  Flex,
-  MenuProps,
-  Popover,
-  Space,
-  Table,
-  Tag,
-  Typography,
-} from "antd";
-import { IconCirclePlus, IconEdit, IconEye, IconMenu, IconTrash } from "@tabler/icons-react";
+import { useApplicationScopes } from "@/hooks/api/application/useApplicationScopes";
+import { App, Button, Dropdown, Flex, MenuProps, Space, Table, Tag, Typography } from "antd";
+import { IconCirclePlus, IconEdit, IconMenu, IconTrash } from "@tabler/icons-react";
 import { ColumnsType } from "antd/es/table";
 import { Application } from "@/types/application";
 import dayjs from "dayjs";
@@ -49,6 +40,7 @@ export default function ApplicationList({
   const editingApplication = useRef<Application>(null);
   const [opened, setOpened] = useState(false);
   const { message, modal } = App.useApp();
+  const { scopes: scopeDefinitions } = useApplicationScopes();
 
   const onDelete = (id: string) => {
     modal.confirm({
@@ -90,6 +82,7 @@ export default function ApplicationList({
       title: "应用描述",
       dataIndex: "description",
       key: "description",
+      render: (value: string | null) => value || "—",
     },
     {
       title: "访问令牌",
@@ -106,24 +99,12 @@ export default function ApplicationList({
     },
     ...(showCurrentRpm ? [currentRpmColumn] : []),
     {
-      title: "权限",
-      dataIndex: "permission",
-      key: "permission",
-      render: (_, record) => {
-        return (
-          <Popover
-            content={
-              <div>
-                <Text>读取权限: {record.permission.read ? "是" : "否"}</Text>
-                <br />
-                <Text>修改权限: {record.permission.write ? "是" : "否"}</Text>
-              </div>
-            }
-          >
-            <IconEye size={16} style={{ cursor: "pointer" }} />
-          </Popover>
-        );
-      },
+      title: "权限范围",
+      dataIndex: "scopes",
+      key: "scopes",
+      render: (_, record) => (
+        <ApplicationScopeTags scopes={record.scopes} definitions={scopeDefinitions} />
+      ),
     },
     {
       title: "状态",

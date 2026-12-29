@@ -9,6 +9,7 @@ export function useAdminApplicationsList({
   search,
   userId: filterUserId,
   status,
+  scope,
 }: AdminApplicationListQuery) {
   const currentUserId = useAuthStore((state) => state.user?.id);
   const admin = useAuthStore((state) => isAdmin(state.user?.role));
@@ -23,6 +24,7 @@ export function useAdminApplicationsList({
       search ?? "",
       filterUserId ?? "",
       status ?? "",
+      scope ?? "",
     ],
     queryFn: () =>
       AdminApplicationApi.getApplicationList({
@@ -31,6 +33,7 @@ export function useAdminApplicationsList({
         search: search || undefined,
         userId: filterUserId || undefined,
         status: status || undefined,
+        scope: scope || undefined,
       }),
     enabled: !!currentUserId && admin,
   });
