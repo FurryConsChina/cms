@@ -5,9 +5,9 @@ import {
   Button,
   Dropdown,
   Flex,
+  Segmented,
   Space,
   Table,
-  Tabs,
   Tag,
   Tooltip,
   Typography,
@@ -46,7 +46,7 @@ import { apiErrorMessage } from "@/utils/apiError";
 import WebhookDeliveriesPanel from "./WebhookDeliveriesPanel";
 import WebhookEditorModal from "./WebhookEditorModal";
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 const statusOptions: { value: WebhookStatusFilter; label: string }[] = [
   { value: "active", label: "已启用" },
@@ -391,11 +391,16 @@ export default function AdminWebhookPage() {
 
   return (
     <>
-      <DefaultContainer className="sticky top-0 z-20">
-        <Flex justify="space-between" align="center" wrap gap={12}>
-          <Title level={3} className="m-0">
-            Webhook 回调
-          </Title>
+      <DefaultContainer>
+        <Flex justify="space-between" align="center" wrap gap={12} className="mb-4">
+          <Segmented
+            value={activeTab}
+            onChange={(value) => setActiveTab(value as "webhooks" | "deliveries")}
+            options={[
+              { value: "webhooks", label: "回调配置" },
+              { value: "deliveries", label: "投递记录" },
+            ]}
+          />
 
           <Space wrap>
             {activeTab === "webhooks" && hasFilters && (
@@ -422,64 +427,47 @@ export default function AdminWebhookPage() {
             </Button>
           </Space>
         </Flex>
-      </DefaultContainer>
 
-      <div className="shadow-sm mt-4 p-4 rounded-xl bg-white">
-        <Tabs
-          activeKey={activeTab}
-          onChange={(key) => setActiveTab(key as "webhooks" | "deliveries")}
-          items={[
-            {
-              key: "webhooks",
-              label: "回调配置",
-              children: (
-                <Table
-                  rowKey="id"
-                  columns={columns}
-                  loading={isPending}
-                  dataSource={data?.records ?? []}
-                  onChange={(_pagination, values, _sorter, extra) => {
-                    if (extra.action !== "filter") return;
-                    setSearch((values.name?.[0] as string | undefined)?.trim() || undefined);
-                    setProvider((values.provider?.[0] as WebhookProvider | undefined) || undefined);
-                    setStatus((values.status?.[0] as WebhookStatusFilter | undefined) || undefined);
-                    setEvent((values.events?.[0] as WebhookEvent | undefined) || undefined);
-                    setCurrent(1);
-                  }}
-                  pagination={{
-                    current,
-                    pageSize,
-                    total: data?.total,
-                    showSizeChanger: true,
-                    pageSizeOptions: [20, 50, 100],
-                    showTotal: (total) => `共 ${total} 个 Webhook`,
-                    onChange: (page, nextPageSize) => {
-                      setCurrent(nextPageSize !== pageSize ? 1 : page);
-                      setPageSize(nextPageSize);
-                    },
-                  }}
-                  scroll={{ x: "max-content" }}
-                />
-              ),
-            },
-            {
-              key: "deliveries",
-              label: "投递记录",
-              children: (
-                <WebhookDeliveriesPanel
-                  key={deliveryFilterWebhook?.id ?? "all"}
-                  webhookId={deliveryFilterWebhook?.id}
-                  webhookName={deliveryFilterWebhook?.name}
-                  onClearWebhookFilter={() => setDeliveryFilterWebhook(null)}
-                  eventDefinitions={eventDefinitions}
-                  externalDetail={testResultDetail}
-                  onExternalDetailClose={() => setTestResultDetail(null)}
-                />
-              ),
-            },
-          ]}
-        />
-      </div>
+        {activeTab === "webhooks" ? (
+          <Table
+            rowKey="id"
+            columns={columns}
+            loading={isPending}
+            dataSource={data?.records ?? []}
+            onChange={(_pagination, values, _sorter, extra) => {
+              if (extra.action !== "filter") return;
+              setSearch((values.name?.[0] as string | undefined)?.trim() || undefined);
+              setProvider((values.provider?.[0] as WebhookProvider | undefined) || undefined);
+              setStatus((values.status?.[0] as WebhookStatusFilter | undefined) || undefined);
+              setEvent((values.events?.[0] as WebhookEvent | undefined) || undefined);
+              setCurrent(1);
+            }}
+            pagination={{
+              current,
+              pageSize,
+              total: data?.total,
+              showSizeChanger: true,
+              pageSizeOptions: [20, 50, 100],
+              showTotal: (total) => `共 ${total} 个 Webhook`,
+              onChange: (page, nextPageSize) => {
+                setCurrent(nextPageSize !== pageSize ? 1 : page);
+                setPageSize(nextPageSize);
+              },
+            }}
+            scroll={{ x: "max-content" }}
+          />
+        ) : (
+          <WebhookDeliveriesPanel
+            key={deliveryFilterWebhook?.id ?? "all"}
+            webhookId={deliveryFilterWebhook?.id}
+            webhookName={deliveryFilterWebhook?.name}
+            onClearWebhookFilter={() => setDeliveryFilterWebhook(null)}
+            eventDefinitions={eventDefinitions}
+            externalDetail={testResultDetail}
+            onExternalDetailClose={() => setTestResultDetail(null)}
+          />
+        )}
+      </DefaultContainer>
 
       <WebhookEditorModal
         open={editorOpen}
