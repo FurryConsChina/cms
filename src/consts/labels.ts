@@ -58,6 +58,8 @@ export const targetTypeLabels: Record<string, string> = {
   site_setting: "站点设置",
   user: "用户",
   auth: "账户",
+  webhook: "Webhook",
+  webhook_delivery: "Webhook 投递",
 };
 
 const auditVerbLabels: Record<string, string> = {
@@ -83,9 +85,12 @@ const auditVerbLabels: Record<string, string> = {
   batch_enabled: "批量启用",
   batch_deleted: "批量删除",
   role_updated: "修改角色",
+  scopes_updated: "修改权限范围",
   sessions_revoked: "吊销登录会话",
   tokens_revoked: "吊销访问令牌",
   token_rotated: "轮换访问令牌",
+  tested: "测试",
+  delivery_retried: "重试投递",
 };
 
 export const auditActionLabel = (action: string) => {
