@@ -43,17 +43,18 @@ export const applicationScopeDescriptions: Record<ApplicationScope, string> = {
 
 export const applicationScopeGroupMeta: Record<
   ApplicationScopeGroup,
-  { label: string; color: string; description: string }
+  { label: string; color: string; description: string; tooltip?: string }
 > = {
   open: {
     label: "开放接口",
     color: "blue",
-    description: "访问活动、组织及提交反馈接口",
+    description: "访问公开API能力",
   },
   website: {
     label: "聚合接口",
     color: "purple",
-    description: "访问官网聚合数据与页面浏览量接口",
+    description: "访问网站聚合接口能力",
+    tooltip: "你可以调用不在开放文档中记录的网站接口，但这些接口随时会发生变更，请勿过于依赖。",
   },
 };
 

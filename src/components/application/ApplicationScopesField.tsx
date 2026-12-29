@@ -1,4 +1,5 @@
-import { Checkbox, Flex, Popover, Space, Tag, Typography } from "antd";
+import { Checkbox, Flex, Popover, Space, Tag, Tooltip, Typography } from "antd";
+import { IconHelpCircle } from "@tabler/icons-react";
 import {
   applicationScopeGroupMeta,
   applicationScopeLabels,
@@ -153,6 +154,11 @@ export function ApplicationScopesSelector({
             .map((item) => applicationScopeLabels[item.scope] ?? item.scope)
             .join("、");
 
+          const descriptionText =
+            entry.items.length > 1
+              ? `${entry.meta.description}（${itemLabels}）`
+              : entry.meta.description;
+
           return (
             <div
               key={entry.group}
@@ -172,9 +178,24 @@ export function ApplicationScopesSelector({
                       <Tag style={{ marginInlineEnd: 0 }}>仅管理员可调整</Tag>
                     )}
                   </Space>
-                  <Text type="secondary" className="text-xs">
-                    {entry.meta.description}（{itemLabels}）
-                  </Text>
+                  <Space size={4} align="center" wrap>
+                    <Text type="secondary" className="text-xs">
+                      {descriptionText}
+                    </Text>
+                    {entry.meta.tooltip && (
+                      <Tooltip title={entry.meta.tooltip}>
+                        <span
+                          className="inline-flex items-center text-slate-400 hover:text-slate-600 cursor-help"
+                          onClick={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                          }}
+                        >
+                          <IconHelpCircle size={14} />
+                        </span>
+                      </Tooltip>
+                    )}
+                  </Space>
                 </Space>
               </Checkbox>
             </div>
@@ -201,6 +222,13 @@ export function ApplicationScopesSelector({
               <Text type="secondary" className="text-xs">
                 {entry.meta.description}
               </Text>
+              {entry.meta.tooltip && (
+                <Tooltip title={entry.meta.tooltip}>
+                  <span className="inline-flex items-center text-slate-400 hover:text-slate-600 cursor-help">
+                    <IconHelpCircle size={14} />
+                  </span>
+                </Tooltip>
+              )}
             </Space>
             <Space orientation="vertical" size={6} className="w-full">
               {entry.items.map((item) => {
