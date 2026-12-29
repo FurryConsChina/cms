@@ -56,30 +56,35 @@ export const FALLBACK_APPLICATION_SCOPE_DEFINITIONS: readonly ApplicationScopeDe
     group: "open",
     defaultGranted: true,
     selfSelectable: true,
-    description: "读取公开活动列表、近期活动与活动详情（/open/event*、/v1/event/list）",
+    description: "读取公开活动列表、近期活动与活动详情",
   },
   {
     scope: "organizations:read",
     group: "open",
     defaultGranted: true,
     selfSelectable: true,
-    description: "读取公开组织详情（/open/organization*）",
+    description: "读取公开组织详情",
   },
   {
     scope: "feedback:write",
     group: "open",
     defaultGranted: true,
     selfSelectable: true,
-    description: "通过开放接口提交反馈（/open/feedback）",
+    description: "通过开放接口提交反馈",
   },
   {
     scope: "website:read",
     group: "website",
     defaultGranted: false,
     selfSelectable: true,
-    description: "读取官网聚合接口与页面浏览量（/website/*、/cms/infra/pageview）",
+    description: "读取官网聚合接口与页面浏览量",
   },
 ];
+
+export function formatApplicationScopeDescription(description?: string | null) {
+  if (!description) return "";
+  return description.replace(/[（(]\s*\/[^）)]*[）)]\s*$/, "").trim();
+}
 
 export const ApplicationOwnerSchema = z.object({
   id: z.string(),

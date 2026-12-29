@@ -2,6 +2,7 @@ import { Checkbox, Flex, Popover, Space, Tag, Typography } from "antd";
 import {
   applicationScopeGroupMeta,
   applicationScopeLabels,
+  formatApplicationScopeDescription,
   type ApplicationScope,
   type ApplicationScopeDefinition,
   type ApplicationScopeGroup,
@@ -49,16 +50,19 @@ export function ApplicationScopeTags({
             {entry.meta.label}
           </Text>
           <ul className="m-0 mt-1 list-disc pl-4 space-y-0.5">
-            {entry.granted.map((item) => (
-              <li key={item.scope} className="text-xs">
-                <Text>{applicationScopeLabels[item.scope] ?? item.scope}</Text>
-                {item.description && (
-                  <Text type="secondary" className="block text-xs">
-                    {item.description}
-                  </Text>
-                )}
-              </li>
-            ))}
+            {entry.granted.map((item) => {
+              const desc = formatApplicationScopeDescription(item.description);
+              return (
+                <li key={item.scope} className="text-xs">
+                  <Text>{applicationScopeLabels[item.scope] ?? item.scope}</Text>
+                  {desc && (
+                    <Text type="secondary" className="block text-xs">
+                      {desc}
+                    </Text>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </div>
       ))}
@@ -199,26 +203,31 @@ export function ApplicationScopesSelector({
               </Text>
             </Space>
             <Space orientation="vertical" size={6} className="w-full">
-              {entry.items.map((item) => (
-                <div
-                  key={item.scope}
-                  className="rounded-lg border border-slate-200 px-3 py-2 bg-slate-50/50"
-                >
-                  <Checkbox value={item.scope} disabled={disabled} className="w-full">
-                    <Space orientation="vertical" size={2}>
-                      <Space size={6} wrap>
-                        <Text strong>{applicationScopeLabels[item.scope] ?? item.scope}</Text>
-                        <Text type="secondary" className="text-xs">
-                          {item.scope}
-                        </Text>
+              {entry.items.map((item) => {
+                const desc = formatApplicationScopeDescription(item.description);
+                return (
+                  <div
+                    key={item.scope}
+                    className="rounded-lg border border-slate-200 px-3 py-2 bg-slate-50/50"
+                  >
+                    <Checkbox value={item.scope} disabled={disabled} className="w-full">
+                      <Space orientation="vertical" size={2}>
+                        <Space size={6} wrap>
+                          <Text strong>{applicationScopeLabels[item.scope] ?? item.scope}</Text>
+                          <Text type="secondary" className="text-xs">
+                            {item.scope}
+                          </Text>
+                        </Space>
+                        {desc && (
+                          <Text type="secondary" className="text-xs">
+                            {desc}
+                          </Text>
+                        )}
                       </Space>
-                      <Text type="secondary" className="text-xs">
-                        {item.description}
-                      </Text>
-                    </Space>
-                  </Checkbox>
-                </div>
-              ))}
+                    </Checkbox>
+                  </div>
+                );
+              })}
             </Space>
           </div>
         ))}
