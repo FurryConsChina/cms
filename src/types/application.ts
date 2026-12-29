@@ -28,10 +28,17 @@ export type ApplicationScopeDefinition = {
 };
 
 export const applicationScopeLabels: Record<ApplicationScope, string> = {
-  "events:read": "公开活动读取",
-  "organizations:read": "公开组织读取",
-  "feedback:write": "开放反馈提交",
+  "events:read": "活动读取",
+  "organizations:read": "组织读取",
+  "feedback:write": "提交反馈",
   "website:read": "聚合接口读取",
+};
+
+export const applicationScopeDescriptions: Record<ApplicationScope, string> = {
+  "events:read": "读取活动列表、近期活动与活动详情",
+  "organizations:read": "读取组织详情",
+  "feedback:write": "通过接口直接反馈意见",
+  "website:read": "读取官网聚合接口与页面浏览量",
 };
 
 export const applicationScopeGroupMeta: Record<
@@ -41,7 +48,7 @@ export const applicationScopeGroupMeta: Record<
   open: {
     label: "开放接口",
     color: "blue",
-    description: "访问公开活动、公开组织及提交反馈接口",
+    description: "访问活动、组织及提交反馈接口",
   },
   website: {
     label: "聚合接口",
@@ -56,34 +63,42 @@ export const FALLBACK_APPLICATION_SCOPE_DEFINITIONS: readonly ApplicationScopeDe
     group: "open",
     defaultGranted: true,
     selfSelectable: true,
-    description: "读取公开活动列表、近期活动与活动详情",
+    description: applicationScopeDescriptions["events:read"],
   },
   {
     scope: "organizations:read",
     group: "open",
     defaultGranted: true,
     selfSelectable: true,
-    description: "读取公开组织详情",
+    description: applicationScopeDescriptions["organizations:read"],
   },
   {
     scope: "feedback:write",
     group: "open",
     defaultGranted: true,
     selfSelectable: true,
-    description: "通过开放接口提交反馈",
+    description: applicationScopeDescriptions["feedback:write"],
   },
   {
     scope: "website:read",
     group: "website",
     defaultGranted: false,
     selfSelectable: true,
-    description: "读取官网聚合接口与页面浏览量",
+    description: applicationScopeDescriptions["website:read"],
   },
 ];
 
 export function formatApplicationScopeDescription(description?: string | null) {
   if (!description) return "";
   return description.replace(/[（(]\s*\/[^）)]*[）)]\s*$/, "").trim();
+}
+
+export function getApplicationScopeDescription(
+  item: Pick<ApplicationScopeDefinition, "scope" | "description">,
+) {
+  return (
+    applicationScopeDescriptions[item.scope] ?? formatApplicationScopeDescription(item.description)
+  );
 }
 
 export const ApplicationOwnerSchema = z.object({

@@ -2,7 +2,7 @@ import { Checkbox, Flex, Popover, Space, Tag, Typography } from "antd";
 import {
   applicationScopeGroupMeta,
   applicationScopeLabels,
-  formatApplicationScopeDescription,
+  getApplicationScopeDescription,
   type ApplicationScope,
   type ApplicationScopeDefinition,
   type ApplicationScopeGroup,
@@ -51,7 +51,7 @@ export function ApplicationScopeTags({
           </Text>
           <ul className="m-0 mt-1 list-disc pl-4 space-y-0.5">
             {entry.granted.map((item) => {
-              const desc = formatApplicationScopeDescription(item.description);
+              const desc = getApplicationScopeDescription(item);
               return (
                 <li key={item.scope} className="text-xs">
                   <Text>{applicationScopeLabels[item.scope] ?? item.scope}</Text>
@@ -204,7 +204,7 @@ export function ApplicationScopesSelector({
             </Space>
             <Space orientation="vertical" size={6} className="w-full">
               {entry.items.map((item) => {
-                const desc = formatApplicationScopeDescription(item.description);
+                const desc = getApplicationScopeDescription(item);
                 return (
                   <div
                     key={item.scope}
