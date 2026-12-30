@@ -696,13 +696,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@nodable/entities@npm:^3.1.0":
-  version: 3.1.0
-  resolution: "@nodable/entities@npm:3.1.0"
-  checksum: 10c0/a1a2a081949a72da17846dc44962dc95a2bf5268867407fc4f6b686acda4dc5e9fd85f0398999969309b9f7fe0fbe85947a91c1ddac47eba8f9b58224c36f6fb
-  languageName: node
-  linkType: hard
-
 "@oxfmt/binding-android-arm-eabi@npm:0.85.0":
   version: 0.85.0
   resolution: "@oxfmt/binding-android-arm-eabi@npm:0.85.0"
@@ -2359,13 +2352,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"anynum@npm:^1.0.1":
-  version: 1.0.1
-  resolution: "anynum@npm:1.0.1"
-  checksum: 10c0/cfda92c9215722fc4b15faa33d0eb3d5dfd28fba6cb67c1f50d214feaa7ba6497814a3e110777853585de6d91c8c962a1ae425b637d3598d9f9d8f6f6802e5bb
-  languageName: node
-  linkType: hard
-
 "argparse@npm:^2.0.1":
   version: 2.0.1
   resolution: "argparse@npm:2.0.1"
@@ -2535,15 +2521,6 @@ __metadata:
   version: 3.1.1
   resolution: "cookie-es@npm:3.1.1"
   checksum: 10c0/62cf0c325cc547b52477b351e9b5d068b3ffc74f7d143cdf7af854648dd1015fca3aed1498b355365e24b0746333f0b15688ed3a535abecc5ed0a046ae956a84
-  languageName: node
-  linkType: hard
-
-"cos-js-sdk-v5@npm:^1.10.1":
-  version: 1.10.1
-  resolution: "cos-js-sdk-v5@npm:1.10.1"
-  dependencies:
-    fast-xml-parser: "npm:4.5.0"
-  checksum: 10c0/f24c69134aa87284e0481301a5cd92287fe89d49d4763437f959ef7b235b6ab81ca4b4d2cb290db4b081f08efe7d4eca089ae7956a11d44dc19ab1728be32f21
   languageName: node
   linkType: hard
 
@@ -2818,32 +2795,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"fast-xml-builder@npm:^1.3.4":
-  version: 1.3.4
-  resolution: "fast-xml-builder@npm:1.3.4"
-  dependencies:
-    path-expression-matcher: "npm:^1.6.2"
-    xml-naming: "npm:^0.3.0"
-  checksum: 10c0/160286b8b296f0a02593b08b5af3c3fc64fe27e205ca9c671db38378c66a07b30aacfe9f7c0f37539c4296a4fae99ac9a57641e2c3b4106a5c6ede7fa50ee887
-  languageName: node
-  linkType: hard
-
-"fast-xml-parser@npm:5.12.2":
-  version: 5.12.2
-  resolution: "fast-xml-parser@npm:5.12.2"
-  dependencies:
-    "@nodable/entities": "npm:^3.1.0"
-    fast-xml-builder: "npm:^1.3.4"
-    is-unsafe: "npm:^2.0.4"
-    path-expression-matcher: "npm:^1.6.2"
-    strnum: "npm:^2.5.1"
-    xml-naming: "npm:^0.3.1"
-  bin:
-    fxparser: src/cli/cli.js
-  checksum: 10c0/fa6b379e9f4888e0b420a755fc2e732be70306a6c7a2aac5f3123fd65a6ef61126f910c45c25d9edd89d480e9349cf43db1c75d83fdf60c334c1799d119a888e
-  languageName: node
-  linkType: hard
-
 "fcc-dashboard@workspace:.":
   version: 0.0.0-use.local
   resolution: "fcc-dashboard@workspace:."
@@ -2871,7 +2822,6 @@ __metadata:
     antd-img-crop: "npm:^4.30.0"
     axios: "npm:^1.23.0"
     clsx: "npm:^2.1.1"
-    cos-js-sdk-v5: "npm:^1.10.1"
     dayjs: "npm:^1.11.23"
     es-toolkit: "npm:^1.54.0"
     nanoid: "npm:^6.0.2"
@@ -3042,13 +2992,6 @@ __metadata:
   version: 5.0.0
   resolution: "is-mobile@npm:5.0.0"
   checksum: 10c0/70b31c3e4489109e02deb9b590e74858aeec7ef775a882d89ec030cb7dbaeb2be1173d7faee495049629e49822d0aba9b20e6653b1e25dd7c9121247cb8829d7
-  languageName: node
-  linkType: hard
-
-"is-unsafe@npm:^2.0.4":
-  version: 2.0.4
-  resolution: "is-unsafe@npm:2.0.4"
-  checksum: 10c0/fbb0be0c29201ed00ad76ad0dd00020d91df4bb736de41bd6733b69dc40789cb99b4936379e376bc4596b92221b76513ccf2b0ca21702f919b88093b0ed095a2
   languageName: node
   linkType: hard
 
@@ -3497,13 +3440,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"path-expression-matcher@npm:^1.6.2":
-  version: 1.6.2
-  resolution: "path-expression-matcher@npm:1.6.2"
-  checksum: 10c0/8241302f563de367a81acacd417055a22dd3792a84700569dc2a7888da31aa18eb01131c55f05200c92790b6c45b01fee1984b02540cc5f15726ba1b73a8a075
-  languageName: node
-  linkType: hard
-
 "path-type@npm:^4.0.0":
   version: 4.0.0
   resolution: "path-type@npm:4.0.0"
@@ -3672,15 +3608,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"strnum@npm:^2.5.1":
-  version: 2.5.1
-  resolution: "strnum@npm:2.5.1"
-  dependencies:
-    anynum: "npm:^1.0.1"
-  checksum: 10c0/8624abed504759ec6f3e1511823c15f39ab3161a9f7c5905fed54d95c4e5a41e02e2e9fb538da3ed6c6f667a978df9c4456aed8146ddfb7b2790001cd2afda7c
-  languageName: node
-  linkType: hard
-
 "stylis@npm:^4.3.4":
   version: 4.3.6
   resolution: "stylis@npm:4.3.6"
@@ -3836,13 +3763,6 @@ __metadata:
   version: 1.10.1
   resolution: "wasm-feature-detect@npm:1.10.1"
   checksum: 10c0/0a29984ff2d938116ba2a87a97813d7c1c9e59d318b1bdaa222afda0bff897b81edd684ea4c0d45636ae4b6338783963dcd7119c4638dd38d3f0e61f18a98559
-  languageName: node
-  linkType: hard
-
-"xml-naming@npm:^0.3.0, xml-naming@npm:^0.3.1":
-  version: 0.3.1
-  resolution: "xml-naming@npm:0.3.1"
-  checksum: 10c0/c593c86a50ad6ce94f15cac7998787decf937d01aba8b4ba70d8afa7fa8f7f4fbbbe6abe1db8868338044dd4510b07926228597ba7d22d3edc15d1ccf2cf6b73
   languageName: node
   linkType: hard
 

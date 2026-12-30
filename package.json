@@ -29,7 +29,6 @@
     "antd-img-crop": "^4.30.0",
     "axios": "^1.23.0",
     "clsx": "^2.1.1",
-    "cos-js-sdk-v5": "^1.10.1",
     "dayjs": "^1.11.23",
     "es-toolkit": "^1.54.0",
     "nanoid": "^6.0.2",
@@ -55,9 +54,6 @@
     "oxfmt": "^0.85.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3"
-  },
-  "resolutions": {
-    "cos-js-sdk-v5@1.10.1/fast-xml-parser": "5.12.2"
   },
   "packageManager": "yarn@4.18.1"
 }
