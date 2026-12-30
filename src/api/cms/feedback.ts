@@ -1,7 +1,14 @@
 import Axios from "@/api";
 import { z } from "zod";
 import type { List, PageQuery } from "@/types/request";
-import type { Feedback, FeedbackCategory, FeedbackDetail, FeedbackStatus } from "@/types/feedback";
+import type {
+  Feedback,
+  FeedbackCategory,
+  FeedbackDetail,
+  FeedbackSource,
+  FeedbackStatus,
+  FeedbackTargetType,
+} from "@/types/feedback";
 
 export const feedbackUpdateSchema = z
   .object({
@@ -18,7 +25,11 @@ export class FeedbackAPI {
     params: PageQuery & {
       status?: FeedbackStatus | "all";
       category?: FeedbackCategory;
+      source?: FeedbackSource;
+      applicationId?: string;
       pagePath?: string;
+      targetType?: FeedbackTargetType;
+      targetId?: string;
       createdFrom?: string;
       createdTo?: string;
     },

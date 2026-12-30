@@ -7,7 +7,7 @@ import {
   IconHistory,
   IconMessageReport,
   IconPhoto,
-  IconServerCog,
+  IconSettings,
   IconTags,
   IconUserCheck,
   IconUserCircle,
@@ -42,6 +42,29 @@ export const navigation: NavGroup[] = [
         icon: IconUserCircle,
         roles: [UserRole.Admin],
       },
+      {
+        path: "/dashboard/media",
+        label: "媒体资源库",
+        icon: IconPhoto,
+        roles: [UserRole.Admin],
+      },
+    ],
+  },
+  {
+    label: "运营管理",
+    items: [
+      {
+        path: "/dashboard/feedback",
+        label: "页面反馈",
+        icon: IconMessageReport,
+        roles: [UserRole.Admin],
+      },
+      {
+        path: "/dashboard/access",
+        label: "认领与邀请",
+        icon: IconUserCheck,
+        roles: [UserRole.Admin],
+      },
     ],
   },
   {
@@ -56,50 +79,20 @@ export const navigation: NavGroup[] = [
     ],
   },
   {
-    label: "管理员",
+    label: "网站管理",
     items: [
       { path: "/admin/user", label: "用户管理", icon: IconUsers, roles: [UserRole.Admin] },
       { path: "/admin/application", label: "应用管理", icon: IconCode, roles: [UserRole.Admin] },
       {
-        path: "/admin/site-settings",
-        label: "网站设置",
-        icon: IconWorld,
-        roles: [UserRole.Admin],
-      },
-      {
-        path: "/admin/infrastructure",
-        label: "运维工具",
-        icon: IconServerCog,
+        path: "/admin/settings",
+        label: "系统设置",
+        icon: IconSettings,
         roles: [UserRole.Admin],
       },
       {
         path: "/admin/audit-log",
         label: "审计日志",
         icon: IconHistory,
-        roles: [UserRole.Admin],
-      },
-      {
-        path: "/dashboard/cache-manager",
-        label: "页面缓存与浏览量",
-        icon: IconServerCog,
-        roles: [UserRole.Admin],
-      },
-      {
-        path: "/dashboard/media",
-        label: "媒体资源库",
-        icon: IconPhoto,
-        roles: [UserRole.Admin],
-      },
-      {
-        path: "/dashboard/feedback",
-        label: "页面反馈",
-        icon: IconMessageReport,
-        roles: [UserRole.Admin],
-      },
-      {
-        path: "/dashboard/access",
-        label: "认领与邀请",
-        icon: IconUserCheck,
         roles: [UserRole.Admin],
       },
     ],

@@ -6,7 +6,7 @@ import {
   Button,
   Dropdown,
   Flex,
-  Popover,
+  Modal,
   Select,
   Space,
   Table,
@@ -21,21 +21,31 @@ import {
   IconCheck,
   IconCirclePlus,
   IconEdit,
-  IconEye,
   IconKeyOff,
   IconMenu,
   IconRefresh,
   IconRotate,
+  IconShieldLock,
   IconTrash,
 } from "@tabler/icons-react";
 import dayjs from "dayjs";
 import { AdminApplicationApi } from "@/api/cms/admin/application";
 import { AdminUserApi } from "@/api/cms/admin/user";
 import ApplicationEditor from "@/components/application/ApplicationEditor";
+import {
+  ApplicationScopeTags,
+  ApplicationScopesSelector,
+} from "@/components/application/ApplicationScopesField";
 import TableFilterDropdown from "@/components/common/TableFilterDropdown";
 import DefaultContainer from "@/components/layout/Container";
 import { useAdminApplicationsList } from "@/hooks/api/application/useAdminApplicationsList";
-import type { Application, ApplicationStatusFilter } from "@/types/application";
+import { useApplicationScopes } from "@/hooks/api/application/useApplicationScopes";
+import {
+  applicationScopeLabels,
+  type Application,
+  type ApplicationScope,
+  type ApplicationStatusFilter,
+} from "@/types/application";
 import { apiErrorMessage } from "@/utils/apiError";
 
 const { Title, Text } = Typography;
@@ -53,6 +63,7 @@ export default function AdminApplicationsPage() {
   const [pageSize, setPageSize] = useState(20);
   const [search, setSearch] = useState<string | undefined>();
   const [status, setStatus] = useState<ApplicationStatusFilter | undefined>();
+  const [scope, setScope] = useState<ApplicationScope | undefined>();
   const [userId, setUserId] = useState<string | undefined>(
     () => searchParams.get("userId") || undefined,
   );
@@ -62,6 +73,10 @@ export default function AdminApplicationsPage() {
 
   const editingApplication = useRef<Application>(null);
   const [opened, setOpened] = useState(false);
+  const [scopesModalApp, setScopesModalApp] = useState<Application | null>(null);
+  const [draftScopes, setDraftScopes] = useState<ApplicationScope[]>([]);
+
+  const { scopes: scopeDefinitions } = useApplicationScopes();
 
   const { data, isPending, isFetching, refetch } = useAdminApplicationsList({
     current,
@@ -69,6 +84,7 @@ export default function AdminApplicationsPage() {
     search,
     userId,
     status,
+    scope,
   });
 
   const { data: userOptionsData, isFetching: userOptionsFetching } = useQuery({
@@ -112,8 +128,24 @@ export default function AdminApplicationsPage() {
   const resetFilters = () => {
     setSearch(undefined);
     setStatus(undefined);
+    setScope(undefined);
     setUserSearch("");
     syncUserId(undefined);
+  };
+
+  const handleSaveScopes = async () => {
+    if (!scopesModalApp) return;
+    setBusy(true);
+    try {
+      await AdminApplicationApi.updateScopes(scopesModalApp.id, draftScopes);
+      message.success("权限范围已更新");
+      setScopesModalApp(null);
+      await refetch();
+    } catch (error) {
+      message.error(apiErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleBatchStatus = (applicationIds: string[], disabled: boolean) => {
@@ -376,21 +408,17 @@ export default function AdminApplicationsPage() {
           : record.currentRpm.toLocaleString(),
     },
     {
-      title: "权限",
-      dataIndex: "permission",
-      key: "permission",
+      title: "权限范围",
+      dataIndex: "scopes",
+      key: "scopes",
+      filters: scopeDefinitions.map((item) => ({
+        text: applicationScopeLabels[item.scope] ?? item.scope,
+        value: item.scope,
+      })),
+      filterMultiple: false,
+      filteredValue: scope ? [scope] : null,
       render: (_, record) => (
-        <Popover
-          content={
-            <div>
-              <Text>读取权限: {record.permission.read ? "是" : "否"}</Text>
-              <br />
-              <Text>修改权限: {record.permission.write ? "是" : "否"}</Text>
-            </div>
-          }
-        >
-          <IconEye size={16} style={{ cursor: "pointer" }} />
-        </Popover>
+        <ApplicationScopeTags scopes={record.scopes} definitions={scopeDefinitions} />
       ),
     },
     {
@@ -423,6 +451,15 @@ export default function AdminApplicationsPage() {
       render: (_, record) => {
         const isDisabled = !!record.disabledAt;
         const menuItems: MenuProps["items"] = [
+          {
+            key: "edit-scopes",
+            icon: <IconShieldLock size={14} />,
+            label: "调整权限范围",
+            onClick: () => {
+              setScopesModalApp(record);
+              setDraftScopes(record.scopes ?? []);
+            },
+          },
           {
             key: "rotate-token",
             icon: <IconRotate size={14} />,
@@ -477,7 +514,7 @@ export default function AdminApplicationsPage() {
     },
   ];
 
-  const hasFilters = !!(search || status || userId);
+  const hasFilters = !!(search || status || scope || userId);
 
   return (
     <>
@@ -586,6 +623,7 @@ export default function AdminApplicationsPage() {
             if (extra.action !== "filter") return;
             setSearch((values.name?.[0] as string | undefined)?.trim() || undefined);
             setStatus((values.status?.[0] as ApplicationStatusFilter | undefined) || undefined);
+            setScope((values.scopes?.[0] as ApplicationScope | undefined) || undefined);
             const nextUserId = (values.owner?.[0] as string | undefined) || undefined;
             if (nextUserId !== userId) {
               syncUserId(nextUserId);
@@ -622,12 +660,36 @@ export default function AdminApplicationsPage() {
           void refetch();
         }}
         editingApplication={editingApplication.current}
+        isAdminMode
         onSave={(value, id) =>
           id
             ? AdminApplicationApi.updateApplication(id, value)
             : AdminApplicationApi.createApplication(value)
         }
       />
+
+      <Modal
+        open={!!scopesModalApp}
+        title={scopesModalApp ? `调整权限范围：${scopesModalApp.name}` : "调整权限范围"}
+        okText="保存"
+        cancelText="取消"
+        confirmLoading={busy}
+        centered
+        destroyOnHidden
+        width={560}
+        onCancel={() => setScopesModalApp(null)}
+        onOk={() => void handleSaveScopes()}
+      >
+        <div className="pt-2">
+          <ApplicationScopesSelector
+            value={draftScopes}
+            onChange={setDraftScopes}
+            definitions={scopeDefinitions}
+            isAdminMode
+            disabled={busy}
+          />
+        </div>
+      </Modal>
     </>
   );
 }

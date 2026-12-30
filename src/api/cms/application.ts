@@ -1,18 +1,44 @@
 import Axios from "@/api";
 import { InferZodType } from "@/types/common";
 import { List } from "@/types/request";
-import { Application } from "@/types/application";
+import {
+  Application,
+  ApplicationScopeSchema,
+  type ApplicationScope,
+  type ApplicationScopeDefinition,
+  type ApplicationStatusFilter,
+} from "@/types/application";
 import { z } from "zod";
 
 export const EditApplicationApiBody = z.object({
   name: z.string().min(1),
   description: z.string().nullish(),
+  scopes: z.array(ApplicationScopeSchema).min(1, "请至少选择一项权限范围"),
 });
 
+export type ApplicationListQuery = {
+  current?: number;
+  pageSize?: number;
+  search?: string;
+  status?: ApplicationStatusFilter;
+  scope?: ApplicationScope;
+};
+
 export class ApplicationApi {
-  static async getApplicationList(current = 1, pageSize = 20) {
+  static async getScopes() {
+    const res = await Axios.get<{ scopes: ApplicationScopeDefinition[] }>(
+      "/cms/application/scopes",
+    );
+    return res.data.scopes;
+  }
+
+  static async getApplicationList(
+    current = 1,
+    pageSize = 20,
+    filters?: Omit<ApplicationListQuery, "current" | "pageSize">,
+  ) {
     const res = await Axios.get<List<Application>>("/cms/application", {
-      params: { current, pageSize },
+      params: { current, pageSize, ...filters },
     });
     return res.data;
   }

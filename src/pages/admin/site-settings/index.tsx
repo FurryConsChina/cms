@@ -48,11 +48,6 @@ export default function AdminSiteSettingsPage() {
 
   return (
     <div className="space-y-4">
-      <DefaultContainer className="sticky top-0 z-20">
-        <Typography.Title level={3} className="m-0">
-          网站设置
-        </Typography.Title>
-      </DefaultContainer>
       {error ? (
         <DefaultContainer>
           <Alert

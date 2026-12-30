@@ -59,7 +59,7 @@ export default function EventOrganizerList({
         </Button>
       </Flex>
       <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
-        拖动左侧手柄调整展示顺序。不设置主要组织时，各组织平等联合主办。随活动一起保存。
+        拖动左侧手柄调整展示顺序。仅有一个主办组织时自动设为主要主办方；多个组织均未设主要时平等联合主办。随活动一起保存。
       </Typography.Paragraph>
       {value.length ? (
         <DragDropProvider
@@ -70,20 +70,25 @@ export default function EventOrganizerList({
             {value.map((organizer, index) => (
               <OrganizerRow
                 key={organizer.id}
-                organizer={organizer}
+                organizer={value.length === 1 ? { ...organizer, isPrimary: true } : organizer}
+                isSole={value.length === 1}
                 name={
                   knownOrganizations.find((item) => item.id === organizer.id)?.name ?? organizer.id
                 }
                 index={index}
-                onTogglePrimary={() =>
+                onTogglePrimary={() => {
+                  if (value.length === 1) return;
                   onChange?.(
                     value.map((item) => ({
                       ...item,
                       isPrimary: item.id === organizer.id && !organizer.isPrimary,
                     })),
-                  )
-                }
-                onRemove={() => onChange?.(value.filter((item) => item.id !== organizer.id))}
+                  );
+                }}
+                onRemove={() => {
+                  const next = value.filter((item) => item.id !== organizer.id);
+                  onChange?.(next.length === 1 ? [{ ...next[0], isPrimary: true }] : next);
+                }}
               />
             ))}
           </ul>
@@ -102,10 +107,11 @@ export default function EventOrganizerList({
           const addedIds = selectedIds.filter(
             (selectedId) => !value.some((item) => item.id === selectedId),
           );
-          onChange?.([
+          const next = [
             ...value,
             ...addedIds.map((selectedId) => ({ id: selectedId, isPrimary: false })),
-          ]);
+          ];
+          onChange?.(next.length === 1 ? [{ ...next[0], isPrimary: true }] : next);
           setAdding(false);
         }}
         destroyOnHidden
@@ -128,12 +134,14 @@ export default function EventOrganizerList({
 
 function OrganizerRow({
   organizer,
+  isSole,
   name,
   index,
   onTogglePrimary,
   onRemove,
 }: {
   organizer: Organizer;
+  isSole: boolean;
   name: string;
   index: number;
   onTogglePrimary: () => void;
@@ -165,15 +173,17 @@ function OrganizerRow({
       <Typography.Text className={styles.name}>{name}</Typography.Text>
       <div className={styles.actions}>
         {organizer.isPrimary && <Tag color="blue">主要</Tag>}
-        <Button
-          size="small"
-          type="link"
-          onClick={onTogglePrimary}
-          aria-label={`${organizer.isPrimary ? "取消主要组织" : "设为主要组织"}：${name}`}
-          aria-pressed={organizer.isPrimary}
-        >
-          {organizer.isPrimary ? "取消主要" : "设为主要"}
-        </Button>
+        {!isSole && (
+          <Button
+            size="small"
+            type="link"
+            onClick={onTogglePrimary}
+            aria-label={`${organizer.isPrimary ? "取消主要组织" : "设为主要组织"}：${name}`}
+            aria-pressed={organizer.isPrimary}
+          >
+            {organizer.isPrimary ? "取消主要" : "设为主要"}
+          </Button>
+        )}
         <Button
           size="small"
           type="link"

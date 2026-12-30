@@ -14,6 +14,7 @@ import TableSelectFilterDropdown from "@/components/common/TableSelectFilterDrop
 const actionOptions = [
   "application.created",
   "application.updated",
+  "application.scopes_updated",
   "application.deleted",
   "application.batch_enabled",
   "application.batch_disabled",
@@ -71,6 +72,11 @@ const actionOptions = [
   "user.batch_disabled",
   "user.role_updated",
   "user.sessions_revoked",
+  "webhook.created",
+  "webhook.updated",
+  "webhook.deleted",
+  "webhook.tested",
+  "webhook.delivery_retried",
 ].map((value) => ({ value, label: auditActionLabel(value) }));
 
 const targetTypeOptions = Object.entries(targetTypeLabels).map(([value, label]) => ({

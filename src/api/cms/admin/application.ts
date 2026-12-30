@@ -1,13 +1,14 @@
 import Axios from "@/api";
 import type { InferZodType } from "@/types/common";
 import type { List, PageQuery } from "@/types/request";
-import type { Application, ApplicationStatusFilter } from "@/types/application";
+import type { Application, ApplicationScope, ApplicationStatusFilter } from "@/types/application";
 import { EditApplicationApiBody } from "../application";
 
 export type AdminApplicationListQuery = PageQuery & {
   search?: string;
   userId?: string;
   status?: ApplicationStatusFilter;
+  scope?: ApplicationScope;
 };
 
 export type BatchUpdateApplicationStatusResult = {
@@ -47,6 +48,13 @@ export class AdminApplicationApi {
     application: InferZodType<typeof EditApplicationApiBody>,
   ) {
     const res = await Axios.post<Application>(`/cms/admin/application/${id}`, application);
+    return res.data;
+  }
+
+  static async updateScopes(applicationId: string, scopes: ApplicationScope[]) {
+    const res = await Axios.patch<Application>(`/cms/admin/application/${applicationId}/scopes`, {
+      scopes,
+    });
     return res.data;
   }
 
