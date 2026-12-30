@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   App,
   Button,
@@ -111,6 +111,8 @@ function WebhookEditorForm({
     enabled: editingWebhook ? !editingWebhook.disabledAt : true,
   };
 
+  const lastTrimmedAppIdRef = useRef((initialValues.appId ?? "").trim());
+
   const provider = Form.useWatch("provider", form) ?? initialValues.provider;
   const appId = Form.useWatch("appId", form) ?? initialValues.appId;
   const secretValue = Form.useWatch("secret", form) ?? "";
@@ -123,14 +125,43 @@ function WebhookEditorForm({
     editingWebhook.provider === "qq_bot" &&
     provider === "qq_bot" &&
     (appId ?? "").trim() !== (initialQqConfig?.appId ?? "");
-  const mustProvideSecret =
-    provider === "qq_bot" &&
-    (!isEditing || !editingWebhook.hasSecret || providerChanged || qqAppIdChanged);
+  const isSecretRequired = (
+    currentProvider: WebhookProvider | undefined,
+    currentAppId: string | undefined,
+  ) => {
+    if (currentProvider !== "qq_bot") return false;
+    if (!isEditing || !editingWebhook.hasSecret) return true;
+    if (currentProvider !== editingWebhook.provider) return true;
+    return (currentAppId ?? "").trim() !== (initialQqConfig?.appId ?? "");
+  };
+  const mustProvideSecret = isSecretRequired(provider, appId);
   const canClearSecret =
     isEditing &&
     editingWebhook.hasSecret &&
     (provider === "feishu" || provider === "generic") &&
     !providerChanged;
+
+  const resetSecretField = (nextProvider: WebhookProvider) => {
+    const currentSecret = form.getFieldValue("secret") as string | undefined;
+    const shouldRevalidate =
+      Boolean(currentSecret?.length) ||
+      form.isFieldTouched("secret") ||
+      form.getFieldError("secret").length > 0;
+
+    form.setFields([
+      {
+        name: "secret",
+        value: "",
+        errors: [],
+        ...(nextProvider === "wecom" ? { touched: false } : {}),
+      },
+      { name: "clearSecret", value: false },
+    ]);
+
+    if (nextProvider !== "wecom" && shouldRevalidate) {
+      void form.validateFields(["secret"]).catch(() => {});
+    }
+  };
 
   const handleFinish = (values: FormValues) => {
     const trimmedName = values.name.trim();
@@ -249,8 +280,8 @@ function WebhookEditorForm({
             value,
             label: webhookProviderLabels[value],
           }))}
-          onChange={() => {
-            form.setFieldValue("clearSecret", false);
+          onChange={(nextProvider: WebhookProvider) => {
+            resetSecretField(nextProvider);
           }}
         />
       </Form.Item>
@@ -262,7 +293,16 @@ function WebhookEditorForm({
             name="appId"
             rules={[{ required: true, whitespace: true, message: "请输入 AppID" }]}
           >
-            <Input placeholder="请输入 QQ 开放平台机器人 AppID" maxLength={128} />
+            <Input
+              placeholder="请输入 QQ 开放平台机器人 AppID"
+              maxLength={128}
+              onChange={(event) => {
+                const nextTrimmedAppId = event.target.value.trim();
+                if (nextTrimmedAppId === lastTrimmedAppIdRef.current) return;
+                lastTrimmedAppIdRef.current = nextTrimmedAppId;
+                resetSecretField("qq_bot");
+              }}
+            />
           </Form.Item>
           <Form.Item
             label="推送目标类型"
@@ -316,11 +356,15 @@ function WebhookEditorForm({
                   : "HMAC 签名密钥（可选）"
             }
             name="secret"
-            rules={
-              mustProvideSecret
-                ? [{ required: true, whitespace: true, message: "请输入密钥" }]
-                : undefined
-            }
+            rules={[
+              ({ getFieldValue }) =>
+                isSecretRequired(
+                  getFieldValue("provider") as WebhookProvider | undefined,
+                  getFieldValue("appId") as string | undefined,
+                )
+                  ? { required: true, whitespace: true, message: "请输入密钥" }
+                  : { required: false },
+            ]}
             help={
               providerChanged
                 ? "切换渠道后不会沿用旧密钥，如需签名或鉴权请重新填写。"
