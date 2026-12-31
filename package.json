@@ -14,7 +14,7 @@
     "preview": "rsbuild preview"
   },
   "dependencies": {
-    "@ant-design/cssinjs": "^2.2.1",
+    "@ant-design/cssinjs": "~2.1.2",
     "@cap.js/widget": "^0.1.71",
     "@dnd-kit/dom": "^0.5.4",
     "@dnd-kit/helpers": "^0.5.4",
